@@ -35,6 +35,7 @@ export const SAMPLE_PROFILES: Profile[] = [
     bio: '주말마다 카페 투어 다니는 걸 좋아해요. 조용한 동네 산책도 좋아하는 집순이 반, 밖순이 반!',
     penguinLook: null,
     isActive: true,
+    userId: null,
     createdAt: '2026-06-01T10:00:00Z',
   },
   {
@@ -62,6 +63,7 @@ export const SAMPLE_PROFILES: Profile[] = [
     bio: '운동이랑 요리를 좋아합니다. 맛있는 거 먹으러 다니는 데이트 환영해요 🍜',
     penguinLook: null,
     isActive: true,
+    userId: null,
     createdAt: '2026-06-03T10:00:00Z',
   },
   {
@@ -89,6 +91,7 @@ export const SAMPLE_PROFILES: Profile[] = [
     bio: '영화 보는 거 좋아하고, 강아지 한 마리 키우고 있어요. 다정한 사람이 좋아요!',
     penguinLook: null,
     isActive: true,
+    userId: null,
     createdAt: '2026-06-05T10:00:00Z',
   },
   {
@@ -116,6 +119,7 @@ export const SAMPLE_PROFILES: Profile[] = [
     bio: '전시 보러 다니는 거 좋아해요. 사진 찍어주는 것도 자신 있습니다 📷',
     penguinLook: null,
     isActive: true,
+    userId: null,
     createdAt: '2026-06-07T10:00:00Z',
   },
   {
@@ -143,6 +147,7 @@ export const SAMPLE_PROFILES: Profile[] = [
     bio: '등산이랑 캠핑 좋아하는 아웃도어파! 같이 새로운 곳 탐험할 사람 찾아요 ⛰️',
     penguinLook: null,
     isActive: true,
+    userId: null,
     createdAt: '2026-06-09T10:00:00Z',
   },
   {
@@ -170,6 +175,7 @@ export const SAMPLE_PROFILES: Profile[] = [
     bio: '보드게임이랑 방탈출 좋아해요. 웃음 코드 맞는 사람이면 좋겠어요 😄',
     penguinLook: null,
     isActive: true,
+    userId: null,
     createdAt: '2026-06-10T10:00:00Z',
   },
 ]

@@ -33,6 +33,8 @@ export interface Profile {
   /** 프로필 사진 대신 쓰는 '내 펭귄'. 아직 고르지 않았으면 null (id로 자동 배정) */
   penguinLook: PenguinLook | null;
   isActive: boolean;
+  /** 계정에 연결됐으면 소유자 id. null 이면 아직 비밀번호로만 관리됩니다 */
+  userId: string | null;
   createdAt: string;
 }
 

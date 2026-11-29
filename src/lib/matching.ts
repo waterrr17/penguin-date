@@ -1,6 +1,7 @@
+import { ACCOUNT_SESSION } from '@/lib/editAuth'
 import type { Profile } from '@/types'
 
-// 내가 고른 펭귄은 기기에만 저장합니다 (아직 로그인 개념이 없습니다)
+// 내가 고른 펭귄은 기기에만 저장합니다 (로그인하지 않아도 궁합을 볼 수 있게)
 // 궁합(✨)을 보는 데는 신원 확인이 필요 없어서 이 값만으로 충분합니다
 export const MY_PROFILE_KEY = 'penguin-my-profile'
 
@@ -31,6 +32,19 @@ export function setMySession(id: string, password: string) {
 
 export function clearMySession() {
   sessionStorage.removeItem(MY_SESSION_KEY)
+}
+
+// 관심 보내기·목록 조회에 쓸 자격 증명을 고릅니다.
+// 로그인해서 계정에 연결해 둔 펭귄이면 비밀번호가 필요 없고(DB 쪽 can_manage() 가
+// auth.uid() 로 확인합니다), 아니면 탭에 보관해 둔 비밀번호를 씁니다.
+// 둘 다 없으면 null — 그때 비밀번호를 물어봅니다
+export function myCredential(
+  myId: string,
+  ownedId: string | null,
+): string | null {
+  if (ownedId != null && ownedId === myId) return ACCOUNT_SESSION
+  const session = getMySession()
+  return session && session.id === myId ? session.password : null
 }
 
 export interface Compatibility {

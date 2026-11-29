@@ -36,6 +36,7 @@ const PROFILE_COLUMNS = [
   'bio',
   'penguin_look',
   'is_active',
+  'user_id',
   'created_at',
 ].join(', ')
 
@@ -67,12 +68,16 @@ interface ProfileRow {
   bio: string
   penguin_look: unknown | null
   is_active: boolean
+  user_id: string | null
   created_at: string
   matchmakers: { name: string } | null // 주선자 조인 결과
 }
 
 // 수정/삭제 폼에서 다루는 프로필 필드 (id, 등록일, 조인 결과, 활성화 여부 제외)
-type ProfileInput = Omit<Profile, 'id' | 'createdAt' | 'matchmakerName' | 'isActive'>
+type ProfileInput = Omit<
+  Profile,
+  'id' | 'createdAt' | 'matchmakerName' | 'isActive' | 'userId'
+>
 
 export type MutationResult = 'ok' | 'wrong-password' | 'no-db'
 
@@ -101,6 +106,7 @@ const toProfile = (row: ProfileRow): Profile => ({
   bio: row.bio,
   penguinLook: row.penguin_look ? normalizeLook(row.penguin_look) : null,
   isActive: row.is_active,
+  userId: row.user_id,
   createdAt: row.created_at,
 })
 
@@ -146,14 +152,18 @@ export async function fetchMatchmakers(): Promise<Matchmaker[] | null> {
 }
 
 // 프로필 등록. DB 미설정 시 false 반환
+// pendingEmail: 매직링크를 눌러 계정이 연결될 때까지만 쓰는 임시 이메일
+// (anon 은 이 컬럼을 읽지 못합니다 — docs/supabase-migration-auth.sql 참고)
 export async function insertProfile(
   profile: ProfileInput,
   password: string,
+  pendingEmail: string,
 ): Promise<boolean> {
   if (!supabase) return false
 
   const { error } = await supabase.from('profiles').insert({
     password,
+    pending_email: pendingEmail.trim().toLowerCase(),
     name: profile.name,
     birth_year: profile.birthYear,
     gender: profile.gender,
@@ -194,6 +204,43 @@ export async function verifyProfilePassword(
   })
 
   if (error) throw new Error(`비밀번호 확인 실패: ${error.message}`)
+  return data === true
+}
+
+// 비밀번호를 5번 틀려 잠긴 경우 남은 시간(초). 잠기지 않았으면 0
+export async function passwordLockSeconds(id: string): Promise<number> {
+  if (!supabase) return 0
+
+  const { data, error } = await supabase.rpc('password_lock_seconds', {
+    p_id: id,
+  })
+  // 아직 마이그레이션을 안 돌렸으면 이 함수가 없습니다 — 잠금 없음으로 봅니다
+  if (error) return 0
+  return Number(data ?? 0)
+}
+
+// 비밀번호가 틀렸을 때 보여줄 문구.
+// 잠긴 상태면 남은 시간을 알려줘서 "왜 맞는 비번도 안 되지?" 를 없앱니다
+export async function wrongPasswordMessage(id: string): Promise<string> {
+  const seconds = await passwordLockSeconds(id)
+  if (seconds <= 0) return '비밀번호가 일치하지 않아요 🐧'
+  return `비밀번호를 5번 틀렸어요. ${Math.ceil(seconds / 60)}분 후에 다시 시도해 주세요 🐧`
+}
+
+// 프로필 비밀번호 변경 (RPC, 로그인한 본인만).
+// 계정(auth.users) 비밀번호는 호출하는 쪽에서 setAccountPassword 로 함께 맞춥니다
+export async function setProfilePassword(
+  id: string,
+  password: string,
+): Promise<boolean> {
+  if (!supabase) return false
+
+  const { data, error } = await supabase.rpc('set_profile_password', {
+    p_id: id,
+    p_new: password,
+  })
+
+  if (error) throw new Error(error.message)
   return data === true
 }
 

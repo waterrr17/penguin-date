@@ -21,8 +21,14 @@ import {
   fetchProfileById,
   insertProfile,
   updateProfile,
+  wrongPasswordMessage,
 } from "@/lib/supabase";
 import { EDIT_PASSWORD_KEY } from "@/lib/editAuth";
+import {
+  PASSWORD_HINT,
+  PASSWORD_PATTERN,
+  signUpWithPassword,
+} from "@/lib/auth";
 import { toast } from "@/components/common/Toast";
 import { lookFromSeed } from "@/config/penguinLook";
 import type { Matchmaker } from "@/types";
@@ -73,6 +79,7 @@ interface FormState {
   idealMustHave: string;
   bio: string;
   password: string;
+  email: string;
 }
 
 // useSearchParams(수정 모드 판별)는 정적 빌드에서 Suspense 경계가 필요합니다
@@ -121,6 +128,7 @@ function RegisterForm() {
     idealMustHave: "",
     bio: "",
     password: "",
+    email: "",
   });
 
   // 첫 진입 시 프로필 사진 + 닉네임 랜덤 선택
@@ -187,6 +195,7 @@ function RegisterForm() {
           idealMustHave: p.idealMustHave,
           bio: p.bio,
           password: "",
+          email: "",
         });
       })
       .catch(() => {
@@ -254,8 +263,13 @@ function RegisterForm() {
       return;
     }
 
-    if (!editId && !/^\d{4}$/.test(form.password)) {
-      toast("비밀번호는 숫자 4자리로 입력해 주세요 🐧", "error");
+    if (!editId && !PASSWORD_PATTERN.test(form.password)) {
+      toast(`비밀번호는 ${PASSWORD_HINT}로 입력해 주세요 🐧`, "error");
+      return;
+    }
+
+    if (!editId && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+      toast("알림을 받을 이메일 주소를 확인해 주세요 🐧", "error");
       return;
     }
 
@@ -304,7 +318,7 @@ function RegisterForm() {
           return;
         }
         if (result === "wrong-password") {
-          toast("비밀번호가 일치하지 않아요 🐧", "error");
+          toast(await wrongPasswordMessage(editId), "error");
           return;
         }
         sessionStorage.removeItem(EDIT_PASSWORD_KEY);
@@ -313,15 +327,44 @@ function RegisterForm() {
         return;
       }
 
-      const saved = await insertProfile(payload, form.password);
+      const saved = await insertProfile(payload, form.password, form.email);
 
       if (!saved) {
         toast("아직 DB가 연결되지 않았어요. 관리자에게 문의해 주세요 🐧", "error");
         return;
       }
 
-      toast("프로필이 등록되었어요! 🎉");
-      router.push("/browse");
+      // 프로필은 이미 저장됐습니다. 계정을 못 만들어도 등록은 성공입니다
+      // (확인 메일을 안 눌러도 같은 6자리 비밀번호로 프로필을 관리할 수 있습니다)
+      try {
+        const result = await signUpWithPassword(form.email, form.password);
+        if (result === "already-exists") {
+          toast(
+            "프로필은 등록됐어요! 이 이메일은 이미 계정이 있어서, 로그인 화면에서 바로 로그인해 주세요 🐧",
+          );
+          router.push("/login");
+          return;
+        }
+        if (result === "logged-in") {
+          // 확인 메일 설정이 꺼진 프로젝트 — 바로 로그인된 상태입니다
+          toast("펭귄이 등록됐어요! 🎉");
+          router.push("/browse");
+          return;
+        }
+        if (result !== "sent") {
+          toast(
+            "프로필은 등록됐어요! 확인 메일은 잠시 후 로그인 화면에서 다시 받아주세요 🐧",
+          );
+          router.push("/browse");
+          return;
+        }
+        router.push(`/register/sent?email=${encodeURIComponent(form.email.trim())}`);
+        return;
+      } catch {
+        toast("프로필은 등록됐어요! 확인 메일 발송은 실패했어요 🐧");
+        router.push("/browse");
+        return;
+      }
     } catch (err) {
       toast(
         err instanceof Error
@@ -698,23 +741,53 @@ function RegisterForm() {
 
         {/* ── 비밀번호 (등록 시에만) ── */}
         {!editId && (
-          <Section title="비밀번호">
-            <div className="bg-white rounded-2xl border border-peri-100 overflow-hidden">
-              <Row label="비밀번호" required>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={4}
-                  placeholder="프로필을 수정할 때 필요해요"
-                  value={form.password}
-                  onChange={(e) =>
-                    set("password", e.target.value.replace(/\D/g, ""))
-                  }
-                  className={inputCls}
-                />
-              </Row>
-            </div>
-          </Section>
+          <>
+            <Section title="비밀번호">
+              <div className="bg-white rounded-2xl border border-peri-100 overflow-hidden">
+                <Row label="비밀번호" required>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="new-password"
+                    maxLength={6}
+                    placeholder={`${PASSWORD_HINT} · 로그인과 수정에 함께 써요`}
+                    value={form.password}
+                    onChange={(e) =>
+                      set("password", e.target.value.replace(/\D/g, ""))
+                    }
+                    className={inputCls}
+                  />
+                </Row>
+              </div>
+            </Section>
+
+            {/* 알림을 보낼 통로 + 다른 기기에서 돌아올 길 */}
+            <Section title="알림 받기">
+              <div className="bg-white rounded-2xl border border-peri-100 overflow-hidden">
+                <Row label="이메일" required>
+                  <input
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    placeholder="me@example.com"
+                    value={form.email}
+                    onChange={(e) => set("email", e.target.value)}
+                    className={inputCls}
+                  />
+                </Row>
+              </div>
+              <p className="text-[11px] text-slate-400 px-1 leading-relaxed">
+                관심을 받거나 매칭이 되면 메일로 알려드려요. 등록하면 확인
+                메일을 보내드립니다 🐧
+                <br />
+                링크를 한 번 누르면, 다음부터는{' '}
+                <b className="font-semibold text-slate-500">
+                  이 이메일 + 위 비밀번호
+                </b>
+                로 바로 로그인할 수 있어요
+              </p>
+            </Section>
+          </>
         )}
 
         {/* ── 등록 버튼 ── */}

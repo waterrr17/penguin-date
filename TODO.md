@@ -59,12 +59,21 @@
 ## 🟢 추가 기능
 
 ### 마이페이지 (Supabase Auth 도입)
-- [ ] 로그인 방식 결정 — Supabase Auth 중 카카오 / 이메일 매직링크 / 구글 등
-- [ ] Supabase Auth 설정 + 정적 배포(GitHub Pages) 환경에서 로그인 리다이렉트 URL 설정
-- [ ] `profiles.user_id` 컬럼 추가 (`auth.users` 참조, 1인 1프로필) + RLS를 `auth.uid()` 기준으로 변경 (본인만 수정/삭제/비활성화)
-- [ ] 비로그인 사용자는 비밀번호 방식 유지 — `user_id`가 없는 프로필은 기존 비밀번호 RPC로, 있는 프로필은 로그인 계정으로만 관리 (RPC에서 `user_id is null` 조건 추가)
-- [ ] 비밀번호 프로필을 로그인 계정에 연결하는 "내 프로필 가져오기" (기존 비밀번호로 1회 인증, 선택 사항)
-- [ ] 로그인/로그아웃 UI + 헤더에 마이페이지 진입 버튼
+- [x] 로그인 방식 결정 — **이메일 매직링크**. 친구 그룹 규모라 카카오/구글 OAuth 심사·설정 비용이 아깝고, 알림을 보낼 주소를 함께 확보할 수 있어서 선택
+- [x] Supabase Auth 설정 + 정적 배포(GitHub Pages) 환경에서 로그인 리다이렉트 URL 설정 — `/auth/callback` 페이지 추가, `basePath`(`/penguin-date`)를 포함한 주소를 Redirect URLs에 등록. README "Supabase 설정" 3번 참고
+- [x] `profiles.user_id` 컬럼 추가 (`auth.users` 참조, 1인 1프로필 = `unique`) — `docs/supabase-migration-auth.sql`
+- [x] 비로그인 사용자는 비밀번호 방식 유지 — `can_manage(p_id, p_password)` 한 함수에서 분기합니다. `user_id`가 있으면 `auth.uid()`만, 없으면 기존 `password_matches()`. 기존 RPC 7개는 권한 확인 한 줄만 이 함수로 교체
+- [x] 비밀번호 프로필을 로그인 계정에 연결하는 "내 프로필 가져오기" — 상세 페이지의 "이 펭귄이 나예요 · 내 계정에 연결하기"(`claim_profile()`). 이메일을 미리 아는 경우엔 `docs/supabase-migration-existing-emails.sql`로 `pending_email`을 채워두면 로그인만으로 자동 연결(`claim_pending_profile()`)
+- [x] 로그인/로그아웃 UI — 홈 화면 `MyPenguinBar`(비로그인 "로그인" / 로그인 시 "내 펭귄 보기" + 로그아웃). 헤더 진입 버튼은 마이페이지를 만들 때 함께
+- [ ] ⚠️ **배포 전 필수** — Supabase에서 `docs/supabase-migration-auth.sql` 실행. 실행 전에는 `user_id` 컬럼이 없어 모든 프로필 조회가 실패합니다
+- [x] 계정과 4자리 비밀번호 **병행** — `can_manage()` 를 배타(CASE)에서 병행(OR)으로. 메일을 못 받는 상황(폰 미로그인, 주소 분실)에서도 들어갈 길을 남깁니다 — `docs/supabase-migration-password-and-account.sql`
+- [x] 4자리 비밀번호 전수 시도 차단 — 5회 실패 시 10분 잠금 (`password_attempts`), 화면에 남은 시간 안내 — `docs/supabase-migration-password-attempts.sql`
+- [x] 헤더에 내 펭귄 진입 버튼 + 로그아웃 — 둘러보기·상세 헤더의 「🐧 내 펭귄」, 로그아웃은 상세의 계정 박스와 홈
+- [x] 비밀번호 6자리 통합 — 계정 로그인과 프로필 관리에 같은 숫자 6자리. 기존 4자리는 앞에 `00`(1234 → 001234), 해시라 DB에서 못 고치므로 검증 시 호환 + 자동 승격 — `docs/supabase-migration-six-digit-password.sql`
+- [x] 이메일 + 비밀번호 로그인 — `signInWithPassword()`. 매직링크는 비밀번호 미설정·분실 시 경로로 유지(별도 재설정 플로우 불필요)
+- [x] 비밀번호 설정·변경 — 내 프로필 계정 박스의 「비밀번호 설정」. 계정(`updateUser`)과 프로필(`set_profile_password()`)을 같은 값으로 함께 바꾸고, RPC가 로그인한 본인만 허용해 어긋남을 DB에서 막습니다 — `docs/supabase-migration-set-password.sql`
+- [ ] 알림 메일 실제 발송 (관심 받음 / 매칭 성사) — 지금은 계정 확인·로그인 링크만 보냅니다. Edge Function 필요
+- [ ] 이메일 변경 — Supabase `updateUser({ email })` 는 기존·새 주소 양쪽에 확인 메일을 보내므로 `/auth/callback` 에서 `type=email_change` 처리와 "확인 대기 중" 표시가 필요합니다. 당장은 대시보드 Authentication > Users 에서 직접 변경
 - [ ] 마이페이지 (`/mypage`) — 내 프로필 보기·수정·쉬기·삭제를 한 화면에서
 - [ ] 내 펭귄 꾸미기를 마이페이지로 이동 (`/avatar` 정리)
 - [ ] 받은 관심 / 보낸 관심 목록

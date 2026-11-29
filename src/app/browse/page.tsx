@@ -3,9 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import MyPenguinPicker from "@/components/MyPenguinPicker";
+import MyPenguinLink from "@/components/MyPenguinLink";
+import PenguinAvatar from "@/components/PenguinAvatar";
+import { profileLook } from "@/lib/profileLook";
 import PenguinField from "@/components/PenguinField";
 import { SAMPLE_PROFILES } from "@/data/sampleProfiles";
-import { MY_PROFILE_KEY, getMySession } from "@/lib/matching";
+import { MY_PROFILE_KEY, myCredential } from "@/lib/matching";
+import { useMyAccount } from "@/lib/useMyAccount";
 import {
   fetchLikesSent,
   fetchMyMatches,
@@ -21,13 +25,27 @@ export default function BrowsePage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
   const [isSample, setIsSample] = useState(false);
+  // 샘플을 보여주는 이유가 "DB 미설정"인지 "조회 실패"인지 구분합니다
+  const [loadFailed, setLoadFailed] = useState(false);
   const [gender, setGender] = useState<GenderFilter>("all");
   // 궁합을 보려면 "내가 누구인지" 알아야 합니다 (기기에만 저장)
   const [myId, setMyId] = useState<string | null>(null);
+  // 내 펭귄 고르기 목록 — 안내 배너에서도 열어야 해서 여기서 들고 있습니다
+  const [pickerOpen, setPickerOpen] = useState(false);
+  // 로그인 상태 + 내 계정에 연결된 펭귄
+  const { loggedIn, ownedId, ready: accountReady } = useMyAccount();
 
   useEffect(() => {
     setMyId(localStorage.getItem(MY_PROFILE_KEY));
   }, []);
+
+  // 계정에 연결된 펭귄이 있으면 그게 곧 "내 펭귄"입니다 — 고르는 게 아닙니다.
+  // (연결된 펭귄과 고른 펭귄이 어긋나면 관심 보내기에서 엉뚱한 비밀번호를 묻게 됩니다)
+  useEffect(() => {
+    if (!ownedId) return;
+    setMyId(ownedId);
+    localStorage.setItem(MY_PROFILE_KEY, ownedId);
+  }, [ownedId]);
 
   const selectMe = (id: string | null) => {
     setMyId(id);
@@ -39,21 +57,21 @@ export default function BrowsePage() {
   const [sentLikes, setSentLikes] = useState<Set<string>>(new Set());
   const [matches, setMatches] = useState<Set<string>>(new Set());
 
-  // 이미 비밀번호를 확인한 적 있는 펭귄이면(같은 탭 안에서) 목록을 미리 불러옵니다.
-  // 아직 확인 전이면 조용히 넘어가고, 관심 보내기를 처음 누를 때 물어봅니다
+  // 로그인한 내 펭귄이거나 이미 비밀번호를 확인한 적 있으면 목록을 미리 불러옵니다.
+  // 둘 다 아니면 조용히 넘어가고, 관심 보내기를 처음 누를 때 물어봅니다
   useEffect(() => {
     if (!myId) {
       setSentLikes(new Set());
       setMatches(new Set());
       return;
     }
-    const session = getMySession();
-    if (!session || session.id !== myId) return;
+    const credential = myCredential(myId, ownedId);
+    if (!credential) return;
 
     let cancelled = false;
     Promise.all([
-      fetchLikesSent(myId, session.password),
-      fetchMyMatches(myId, session.password),
+      fetchLikesSent(myId, credential),
+      fetchMyMatches(myId, credential),
     ])
       .then(([sent, matched]) => {
         if (cancelled) return;
@@ -66,7 +84,7 @@ export default function BrowsePage() {
     return () => {
       cancelled = true;
     };
-  }, [myId]);
+  }, [myId, ownedId]);
 
   const handleLikeSent = (toId: string, result: SendLikeResult) => {
     if (result === "wrong-password" || result === "no-db") return;
@@ -93,6 +111,7 @@ export default function BrowsePage() {
         if (cancelled) return;
         setProfiles(SAMPLE_PROFILES);
         setIsSample(true);
+        setLoadFailed(true);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -138,6 +157,7 @@ export default function BrowsePage() {
         <h1 className="font-display text-xl text-slate-800">
           프로필 둘러보기 💌
         </h1>
+        <MyPenguinLink />
       </header>
 
       {/* ── 필터 ── */}
@@ -168,7 +188,49 @@ export default function BrowsePage() {
         {/* 샘플 데이터 안내 */}
         {isSample && !loading && (
           <p className="text-[11px] text-amber-500 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2">
-            아직 DB가 연결되지 않아 샘플 프로필을 보여주고 있어요
+            {loadFailed
+              ? "프로필을 불러오지 못해 샘플 프로필을 보여주고 있어요. 잠시 후 새로고침해 주세요"
+              : "아직 DB가 연결되지 않아 샘플 프로필을 보여주고 있어요"}
+          </p>
+        )}
+
+        {/* 로그인했는데 아직 펭귄을 연결하지 않은 사람에게 길을 알려줍니다.
+            내 펭귄을 이미 골라둔 상태면 바로 그 프로필로 보냅니다 */}
+        {accountReady && loggedIn && ownedId == null && !isSample && !loading && (
+          <div className="text-[11px] text-peri-700 bg-white/85 border border-peri-200 rounded-xl px-3 py-2.5 leading-relaxed">
+            🔗 아직 내 펭귄을 계정에 연결하지 않았어요.{" "}
+            {me ? (
+              <Link
+                href={`/profile?id=${me.id}`}
+                className="font-semibold underline decoration-peri-300 underline-offset-2"
+              >
+                {me.name} 프로필로 가서 연결하기 →
+              </Link>
+            ) : (
+              <>
+                목록에서 내 펭귄을 고르면 바로 가는 링크가 생겨요.
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(true)}
+                  className="mt-2 w-full min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl bg-peri-400 hover:bg-peri-500 active:scale-[0.98] text-white text-xs font-bold transition-all duration-150"
+                >
+                  🐧 내 펭귄 고르기
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* 조회는 됐는데 한 마리도 없는 경우 — 조용히 빈 화면을 보여주지 않습니다
+            (RLS 정책에서 역할이 빠지면 오류 없이 빈 배열이 옵니다) */}
+        {!loading && profiles.length === 0 && (
+          <p className="text-[11px] text-amber-600 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 leading-relaxed">
+            펭귄을 한 마리도 불러오지 못했어요. 로그인한 뒤부터 이렇다면 DB
+            권한 설정(RLS) 문제일 수 있어요 —{" "}
+            <code className="font-mono">
+              docs/supabase-migration-fix-rls-authenticated.sql
+            </code>{" "}
+            을 실행해 주세요
           </p>
         )}
 
@@ -179,9 +241,23 @@ export default function BrowsePage() {
           </p>
         )}
 
-        {/* 내 펭귄 고르기 — 고르면 궁합 표시 */}
-        {!loading && profiles.length > 0 && (
-          <MyPenguinPicker profiles={profiles} me={me} onSelect={selectMe} />
+        {/* 내 펭귄 고르기 — 고르면 궁합 표시.
+            계정에 연결된 사람은 고를 필요가 없으므로 누구인지만 보여줍니다 */}
+        {!loading && profiles.length > 0 && ownedId == null && (
+          <MyPenguinPicker
+            profiles={profiles}
+            me={me}
+            onSelect={selectMe}
+            open={pickerOpen}
+            onOpenChange={setPickerOpen}
+          />
+        )}
+        {!loading && ownedId != null && me != null && (
+          <p className="self-start min-h-[32px] pl-1.5 pr-3 flex items-center gap-1.5 rounded-full bg-white/80 border border-peri-100 text-xs text-slate-500">
+            <PenguinAvatar look={profileLook(me)} size={22} />
+            <span className="font-semibold text-peri-600">{me.name}</span>
+            <span>· 내 펭귄 기준으로 궁합을 봐요</span>
+          </p>
         )}
       </div>
 

@@ -43,8 +43,18 @@ create table public.profiles (
   -- 평문으로 넣어도 아래 트리거가 자동으로 해시합니다
   password text not null default '',
   is_active boolean not null default true,
+  -- 계정(이메일 매직링크)에 연결된 프로필이면 소유자. unique 로 1인 1프로필 보장.
+  -- null 이면 위 4자리 비밀번호로만 관리됩니다 (아래 can_manage 참고)
+  user_id uuid unique references auth.users (id) on delete set null,
+  -- 등록 시 입력한 이메일. 매직링크를 눌러 계정이 연결되는 순간 null 로 지워집니다.
+  -- ⚠️ 개인정보라 아래 grant select 에 **절대 넣지 않습니다**
+  pending_email text,
   created_at timestamptz not null default now()
 );
+
+create index if not exists profiles_pending_email_idx
+  on public.profiles (pending_email)
+  where pending_email is not null;
 
 -- ── RLS 정책 ──
 -- 비공개 친구 그룹 서비스이므로 anon 키로는 아래 정책만 허용합니다
@@ -52,21 +62,23 @@ create table public.profiles (
 alter table public.matchmakers enable row level security;
 
 -- 주선자는 앱에서 조회만 가능. 추가/수정은 대시보드(Table Editor)에서 직접 합니다
+-- ⚠️ 로그인하면 역할이 anon → authenticated 로 바뀝니다. 둘 다 적어야
+--    로그인한 사람에게도 목록이 보입니다 (빠뜨리면 RLS 가 빈 결과를 돌려줍니다)
 create policy "누구나 주선자 조회 가능"
   on public.matchmakers for select
-  to anon
+  to anon, authenticated
   using (true);
 
 alter table public.profiles enable row level security;
 
 create policy "누구나 프로필 조회 가능"
   on public.profiles for select
-  to anon
+  to anon, authenticated
   using (true);
 
 create policy "누구나 프로필 등록 가능"
   on public.profiles for insert
-  to anon
+  to anon, authenticated
   with check (true);
 
 -- password 컬럼은 anon 이 읽지 못하도록 컬럼 단위로만 조회 권한을 줍니다
@@ -77,7 +89,7 @@ grant select (
   drinking, smoking, religion,
   ideal_birth_year_min, ideal_birth_year_max, ideal_height_min, ideal_height_max,
   ideal_appearance, ideal_must_have,
-  matchmaker_id, relationship, bio, penguin_look, is_active, created_at
+  matchmaker_id, relationship, bio, penguin_look, is_active, user_id, created_at
 ) on public.profiles to anon, authenticated;
 
 -- 프로필 수정/삭제/비활성화는 직접 update/delete 대신 아래 RPC 함수로만 가능합니다
@@ -129,16 +141,36 @@ $$;
 
 revoke execute on function public.password_matches(text, text) from public, anon, authenticated;
 
+-- ── 권한 확인 (비밀번호 방식 / 계정 방식 통합) ──
+-- 로그인한 본인이거나, 등록할 때 정한 4자리 비밀번호가 맞으면 통과합니다 (둘 다 유효).
+-- 메일을 못 받는 상황에서도 들어갈 길을 남겨두기 위해 비밀번호 경로를 닫지 않습니다.
+-- ⚠️ 4자리는 10,000 가지뿐이고 시도 횟수 제한이 없습니다 —
+--    docs/supabase-migration-password-and-account.sql 의 설명을 참고하세요.
+-- 아래 모든 수정 계열 RPC 가 이 함수 하나로 권한을 확인합니다
+create or replace function public.can_manage(p_id uuid, p_password text)
+returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select exists (
+    select 1 from profiles p
+    where p.id = p_id
+      and (
+        -- 로그인한 본인
+        (p.user_id is not null and p.user_id = auth.uid())
+        -- 또는 4자리 비밀번호 (연결 여부와 무관하게 계속 유효)
+        or public.password_matches(p.password, p_password)
+      )
+  );
+$$;
+
+revoke execute on function public.can_manage(uuid, text) from public, anon, authenticated;
+
 -- ── 수정/삭제용 RPC 함수 ──
 
--- 비밀번호 검증
+-- 관리 권한 확인 (비밀번호 또는 로그인)
 create or replace function public.verify_profile_password(p_id uuid, p_password text)
 returns boolean
 language sql security definer set search_path = public, extensions as $$
-  select exists (
-    select 1 from profiles
-    where id = p_id and public.password_matches(password, p_password)
-  );
+  select public.can_manage(p_id, p_password);
 $$;
 
 -- 프로필 수정 (비밀번호 일치 시에만)
@@ -191,7 +223,7 @@ begin
     relationship = p_relationship,
     bio = p_bio,
     penguin_look = p_penguin_look
-  where id = p_id and public.password_matches(password, p_password);
+  where id = p_id and public.can_manage(p_id, p_password);
   return found;
 end $$;
 
@@ -200,7 +232,7 @@ create or replace function public.delete_profile(p_id uuid, p_password text)
 returns boolean
 language plpgsql security definer set search_path = public, extensions as $$
 begin
-  delete from profiles where id = p_id and public.password_matches(password, p_password);
+  delete from profiles where id = p_id and public.can_manage(p_id, p_password);
   return found;
 end $$;
 
@@ -209,9 +241,81 @@ create or replace function public.set_profile_active(p_id uuid, p_password text,
 returns boolean
 language plpgsql security definer set search_path = public, extensions as $$
 begin
-  update profiles set is_active = p_active where id = p_id and public.password_matches(password, p_password);
+  update profiles set is_active = p_active where id = p_id and public.can_manage(p_id, p_password);
   return found;
 end $$;
+
+-- ── 계정 연결 (claim) ──────────────────────────────────
+-- 이메일 매직링크 로그인으로 프로필을 계정에 묶습니다.
+-- 연결되면 can_manage 가 비밀번호 대신 auth.uid() 로 권한을 확인합니다
+
+-- 신규 등록용. 등록 때 넣어둔 pending_email 과 로그인한 계정의 이메일이
+-- 같은 프로필을 찾아 연결합니다. 메일을 다른 기기에서 열어도 동작합니다
+create or replace function public.claim_pending_profile()
+returns uuid
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  claimed uuid;
+  caller_email text;
+begin
+  if auth.uid() is null then
+    raise exception '로그인이 필요해요' using errcode = '28000';
+  end if;
+
+  -- 이미 이 계정에 연결된 펭귄이 있으면 그걸 돌려줍니다 (재로그인)
+  select id into claimed from profiles where user_id = auth.uid();
+  if claimed is not null then
+    return claimed;
+  end if;
+
+  caller_email := lower(nullif(auth.jwt() ->> 'email', ''));
+  if caller_email is null then
+    return null;
+  end if;
+
+  -- 같은 이메일로 여러 번 등록했다면 가장 최근 것만 연결합니다
+  update profiles set user_id = auth.uid(), pending_email = null
+  where id = (
+    select id from profiles
+    where lower(pending_email) = caller_email and user_id is null
+    order by created_at desc
+    limit 1
+  )
+  returning id into claimed;
+
+  return claimed;
+end $$;
+
+-- 기존 비밀번호 프로필을 내 계정으로 가져오기 (4자리 비밀번호로 본인 확인)
+create or replace function public.claim_profile(p_id uuid, p_password text)
+returns boolean
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if auth.uid() is null then
+    raise exception '로그인이 필요해요' using errcode = '28000';
+  end if;
+
+  if exists (select 1 from profiles where user_id = auth.uid() and id <> p_id) then
+    raise exception '이 계정에는 이미 다른 펭귄이 연결되어 있어요' using errcode = '22000';
+  end if;
+
+  update profiles set user_id = auth.uid(), pending_email = null
+  where id = p_id
+    and user_id is null
+    and public.password_matches(password, p_password);
+  return found;
+end $$;
+
+-- 내 계정에 연결된 펭귄 id (로그인 후 "내 펭귄"을 자동으로 알기 위해)
+create or replace function public.my_profile_id()
+returns uuid
+language sql stable security definer set search_path = public, extensions as $$
+  select id from profiles where user_id = auth.uid();
+$$;
+
+grant execute on function public.claim_pending_profile() to authenticated;
+grant execute on function public.claim_profile(uuid, text) to authenticated;
+grant execute on function public.my_profile_id() to anon, authenticated;
 
 -- ── 매칭 (관심 보내기 / 상호 매칭) ──────────────────────
 -- 누가 누구를 좋아하는지는 민감한 정보라 anon 은 테이블에 직접 접근하지
@@ -257,9 +361,7 @@ declare
   a uuid;
   b uuid;
 begin
-  if not public.password_matches(
-    (select password from profiles where id = p_from_id), p_password
-  ) then
+  if not public.can_manage(p_from_id, p_password) then
     return 'wrong-password';
   end if;
 
@@ -306,9 +408,7 @@ create or replace function public.fetch_likes_sent(p_id uuid, p_password text)
 returns setof uuid
 language plpgsql security definer set search_path = public, extensions as $$
 begin
-  if not public.password_matches(
-    (select password from profiles where id = p_id), p_password
-  ) then
+  if not public.can_manage(p_id, p_password) then
     raise exception '비밀번호가 일치하지 않아요' using errcode = '28000';
   end if;
   return query select to_profile_id from likes where from_profile_id = p_id;
@@ -318,9 +418,7 @@ create or replace function public.fetch_likes_received(p_id uuid, p_password tex
 returns setof uuid
 language plpgsql security definer set search_path = public, extensions as $$
 begin
-  if not public.password_matches(
-    (select password from profiles where id = p_id), p_password
-  ) then
+  if not public.can_manage(p_id, p_password) then
     raise exception '비밀번호가 일치하지 않아요' using errcode = '28000';
   end if;
   return query select from_profile_id from likes where to_profile_id = p_id;
@@ -331,9 +429,7 @@ create or replace function public.fetch_my_matches(p_id uuid, p_password text)
 returns setof uuid
 language plpgsql security definer set search_path = public, extensions as $$
 begin
-  if not public.password_matches(
-    (select password from profiles where id = p_id), p_password
-  ) then
+  if not public.can_manage(p_id, p_password) then
     raise exception '비밀번호가 일치하지 않아요' using errcode = '28000';
   end if;
   return query

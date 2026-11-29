@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import PenguinAvatar from '@/components/PenguinAvatar'
 import PenguinCount from '@/components/PenguinCount'
+import MyPenguinBar from '@/components/MyPenguinBar'
 import type { PenguinLook } from '@/config/penguinLook'
 
 // 랜딩에 나란히 세워둘 펭귄 3마리
@@ -65,6 +66,9 @@ export default function HomePage() {
         </ol>
 
         <PenguinCount />
+
+        {/* 이미 등록한 사람이 돌아오는 길 */}
+        <MyPenguinBar />
       </div>
 
       {/* 빙하 버튼 섹션 — 좌우 분할, 빙산 오브젝트 */}

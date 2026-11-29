@@ -8,26 +8,44 @@ import {
   deleteProfile,
   fetchProfileById,
   setProfileActive,
+  setProfilePassword,
   verifyProfilePassword,
+  wrongPasswordMessage,
   type MutationResult,
 } from '@/lib/supabase'
-import { EDIT_PASSWORD_KEY } from '@/lib/editAuth'
+import { ACCOUNT_SESSION, EDIT_PASSWORD_KEY } from '@/lib/editAuth'
+import {
+  CLAIM_TARGET_KEY,
+  PASSWORD_HINT,
+  PASSWORD_PATTERN,
+  claimProfileWithPassword,
+  setAccountPassword,
+  signOut,
+} from '@/lib/auth'
+import { useMyAccount } from '@/lib/useMyAccount'
 import { birthYearLabel } from '@/lib/age'
 import { profileLook } from '@/lib/profileLook'
-import { MY_PROFILE_KEY, getMySession, compatibility } from '@/lib/matching'
+import {
+  MY_PROFILE_KEY,
+  clearMySession,
+  myCredential,
+  compatibility,
+} from '@/lib/matching'
 import { fetchLikesSent, fetchMyMatches, type SendLikeResult } from '@/lib/likes'
 import PenguinAvatar from '@/components/PenguinAvatar'
 import LikeButton from '@/components/LikeButton'
+import MyPenguinLink from '@/components/MyPenguinLink'
 import { toast } from '@/components/common/Toast'
 import { confirmDialog } from '@/components/common/ConfirmDialog'
 import type { Profile } from '@/types'
 
-type ManageAction = 'edit' | 'delete' | 'toggle'
+type ManageAction = 'edit' | 'delete' | 'toggle' | 'claim'
 
 const ACTION_LABEL: Record<ManageAction, string> = {
   edit: '수정하기',
   delete: '삭제하기',
   toggle: '상태 변경',
+  claim: '내 계정에 연결하기',
 }
 
 const GENDER_STYLE = {
@@ -55,6 +73,7 @@ export default function ProfileDetailPage() {
         <h1 className="font-display text-xl text-slate-800">
           프로필 상세 🐧
         </h1>
+        <MyPenguinLink />
       </header>
 
       {/* useSearchParams는 정적 빌드에서 Suspense 경계가 필요합니다 */}
@@ -83,6 +102,37 @@ function ProfileDetail() {
   const [me, setMe] = useState<Profile | null>(null)
   const [liked, setLiked] = useState(false)
   const [matched, setMatched] = useState(false)
+
+  // 로그인 상태 + 내 계정에 연결된 펭귄 id
+  const {
+    loggedIn,
+    email: myEmail,
+    ownedId: myOwnedId,
+    ready: accountReady,
+    refresh: refreshAccount,
+  } = useMyAccount()
+  const [claiming, setClaiming] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  // 로그인 비밀번호 설정·변경
+  const [pwOpen, setPwOpen] = useState(false)
+  const [newPw, setNewPw] = useState('')
+  const [newPw2, setNewPw2] = useState('')
+  const [savingPw, setSavingPw] = useState(false)
+
+  // 이 펭귄이 "로그인한 내 것"이면 비밀번호를 묻지 않습니다
+  // (DB 쪽 can_manage() 가 auth.uid() 로 확인합니다)
+  const ownedByMe = profile != null && myOwnedId === profile.id
+  // "내 계정으로 가져오기" 는 실제로 가져갈 수 있는 사람에게만 띄웁니다.
+  // 로그인한, 아직 아무 펭귄도 연결하지 않은 계정 — 그래야 남의 프로필마다
+  // 버튼이 붙어 비밀번호를 찔러보게 만드는 일이 없습니다.
+  // 로그인 전 사람은 홈의 "로그인" 입구와 둘러보기 안내로 들어옵니다
+  const claimable =
+    profile != null &&
+    profile.userId == null &&
+    !ownedByMe &&
+    accountReady &&
+    loggedIn &&
+    myOwnedId == null
 
   useEffect(() => {
     if (!shareToast) return
@@ -129,16 +179,16 @@ function ProfileDetail() {
   }, [id])
 
   // 이미 관심을 보냈거나 매칭된 상대라면, 버튼이 "관심 보내기"로 잘못 보이지 않도록
-  // 비밀번호를 확인한 적 있는 경우에 한해 미리 상태를 가져와 둡니다
+  // 로그인한 본인이거나 비밀번호를 확인한 적 있는 경우에 한해 미리 상태를 가져와 둡니다
   useEffect(() => {
     if (!me || !id) return
-    const session = getMySession()
-    if (!session || session.id !== me.id) return
+    const credential = myCredential(me.id, myOwnedId)
+    if (!credential) return
 
     let cancelled = false
     Promise.all([
-      fetchLikesSent(me.id, session.password),
-      fetchMyMatches(me.id, session.password),
+      fetchLikesSent(me.id, credential),
+      fetchMyMatches(me.id, credential),
     ])
       .then(([sent, matches]) => {
         if (cancelled) return
@@ -151,7 +201,7 @@ function ProfileDetail() {
     return () => {
       cancelled = true
     }
-  }, [me, id])
+  }, [me, id, myOwnedId])
 
   const closeModal = () => {
     setAction(null)
@@ -184,23 +234,160 @@ function ProfileDetail() {
 
   // RPC 결과가 실패면 이유를 알려주고 false를 돌려줍니다
   // (성공하지 않았는데 "처리됐다"고 안내하는 일이 없도록)
-  const reportFailure = (result: MutationResult) => {
+  const reportFailure = async (result: MutationResult) => {
     if (result === 'no-db') {
       toast('아직 DB가 연결되지 않았어요 🐧', 'error')
       return false
     }
     if (result === 'wrong-password') {
-      toast('비밀번호가 일치하지 않아요 🐧', 'error')
+      toast(
+        profile ? await wrongPasswordMessage(profile.id) : '비밀번호가 일치하지 않아요 🐧',
+        'error',
+      )
       return false
     }
     return true
   }
 
-  // 비밀번호 확인 후 액션 실행
-  const handleConfirm = async () => {
+  // 실제 동작. 로그인한 본인이면 pw 는 표식만 들어있고,
+  // DB 쪽 can_manage() 가 auth.uid() 로 권한을 확인합니다
+  const runAction = async (which: ManageAction, pw: string) => {
     if (!profile || processing) return
-    if (!/^\d{4}$/.test(password)) {
-      toast('비밀번호는 숫자 4자리예요 🐧', 'error')
+
+    setProcessing(true)
+    try {
+      if (which === 'edit') {
+        sessionStorage.setItem(EDIT_PASSWORD_KEY, pw)
+        closeModal()
+        router.push(`/register?edit=${profile.id}`)
+        return
+      }
+
+      if (which === 'delete') {
+        const ok = await confirmDialog('정말 삭제할까요? 삭제하면 되돌릴 수 없어요 🐧', {
+          danger: true,
+          confirmText: '삭제하기',
+        })
+        if (!ok) return
+        const deleted = await deleteProfile(profile.id, pw)
+        if (!(await reportFailure(deleted))) return
+        closeModal()
+        toast('프로필이 삭제되었어요')
+        router.push('/browse')
+        return
+      }
+
+      // 활성화/비활성화 토글
+      const nextActive = !profile.isActive
+      const toggled = await setProfileActive(profile.id, pw, nextActive)
+      if (!(await reportFailure(toggled))) return
+      setProfile({ ...profile, isActive: nextActive })
+      closeModal()
+      toast(nextActive ? '프로필을 다시 활성화했어요 🎉' : '프로필을 비활성화했어요 💤')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '처리 중 문제가 생겼어요. 다시 시도해 주세요.', 'error')
+    } finally {
+      setProcessing(false)
+    }
+  }
+
+  // 로그아웃. 계정 박스 안에 둡니다 — 계정 이야기가 모여 있는 곳이라 찾기 쉽습니다
+  const leave = async () => {
+    if (leaving) return
+    setLeaving(true)
+    try {
+      await signOut()
+      clearMySession()
+      refreshAccount()
+      toast('로그아웃했어요. 같은 비밀번호로 다시 로그인할 수 있어요 🐧')
+    } finally {
+      setLeaving(false)
+    }
+  }
+
+  // 비밀번호를 계정과 프로필 양쪽에 같은 값으로 정합니다.
+  // 계정 쪽을 먼저 하는 이유: Supabase 가 거절할 수 있는 쪽이라,
+  // 거기서 막히면 프로필 값을 건드리지 않고 끝낼 수 있습니다
+  const savePassword = async () => {
+    if (!profile || savingPw) return
+
+    if (!PASSWORD_PATTERN.test(newPw)) {
+      toast(`비밀번호는 ${PASSWORD_HINT}예요 🐧`, 'error')
+      return
+    }
+    if (newPw !== newPw2) {
+      toast('두 번 입력한 비밀번호가 달라요 🐧', 'error')
+      return
+    }
+
+    setSavingPw(true)
+    try {
+      if (!(await setAccountPassword(newPw))) {
+        toast('계정 비밀번호를 바꾸지 못했어요. 잠시 후 다시 시도해 주세요 🐧', 'error')
+        return
+      }
+      if (!(await setProfilePassword(profile.id, newPw))) {
+        toast(
+          '계정은 바뀌었는데 프로필 비밀번호가 안 바뀌었어요. 한 번만 다시 저장해 주세요 🐧',
+          'error',
+        )
+        return
+      }
+      setPwOpen(false)
+      setNewPw('')
+      setNewPw2('')
+      toast('비밀번호를 정했어요! 이메일과 이 비밀번호로 로그인하면 돼요 🎉')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '저장 중 문제가 생겼어요', 'error')
+    } finally {
+      setSavingPw(false)
+    }
+  }
+
+  // 관리 버튼을 눌렀을 때 — 로그인한 본인이면 비밀번호를 묻지 않고 바로 실행합니다
+  const startAction = (which: ManageAction) => {
+    if (ownedByMe) runAction(which, ACCOUNT_SESSION)
+    else setAction(which)
+  }
+
+  // 비밀번호 확인 후 액션 실행 (계정에 연결되지 않은 프로필)
+  const handleConfirm = async () => {
+    if (!profile || processing || claiming || !action) return
+    if (!PASSWORD_PATTERN.test(password)) {
+      toast(`비밀번호는 ${PASSWORD_HINT}예요 🐧`, 'error')
+      return
+    }
+
+    // 계정 연결은 비밀번호 확인과 연결이 한 번에 일어납니다
+    if (action === 'claim') {
+      setClaiming(true)
+      try {
+        const result = await claimProfileWithPassword(profile.id, password)
+        if (result === 'no-db') {
+          toast('아직 DB가 연결되지 않았어요 🐧', 'error')
+          return
+        }
+        if (result === 'wrong-password') {
+          toast(await wrongPasswordMessage(profile.id), 'error')
+          return
+        }
+        closeModal()
+        // 연결에 쓴 6자리를 계정 비밀번호로도 정해 둡니다.
+        // 그래야 다음부터 이메일 + 같은 비밀번호로 바로 로그인할 수 있고,
+        // 비밀번호가 두 개로 갈라지지 않습니다
+        await setAccountPassword(password)
+        refreshAccount()
+        localStorage.setItem(MY_PROFILE_KEY, profile.id)
+        localStorage.removeItem(CLAIM_TARGET_KEY)
+        toast('연결됐어요! 다음부터는 이메일 + 이 비밀번호로 로그인하면 돼요 🎉')
+        // 연결된 user_id 를 실제 값으로 다시 읽어옵니다
+        const fresh = await fetchProfileById(profile.id)
+        if (fresh) setProfile(fresh)
+      } catch (err) {
+        toast(err instanceof Error ? err.message : '연결 중 문제가 생겼어요', 'error')
+      } finally {
+        setClaiming(false)
+      }
       return
     }
 
@@ -212,43 +399,30 @@ function ProfileDetail() {
         return
       }
       if (!verified) {
-        toast('비밀번호가 일치하지 않아요 🐧', 'error')
+        toast(await wrongPasswordMessage(profile.id), 'error')
         return
       }
-
-      if (action === 'edit') {
-        sessionStorage.setItem(EDIT_PASSWORD_KEY, password)
-        closeModal()
-        router.push(`/register?edit=${profile.id}`)
-        return
-      }
-
-      if (action === 'delete') {
-        const ok = await confirmDialog('정말 삭제할까요? 삭제하면 되돌릴 수 없어요 🐧', {
-          danger: true,
-          confirmText: '삭제하기',
-        })
-        if (!ok) return
-        const deleted = await deleteProfile(profile.id, password)
-        if (!reportFailure(deleted)) return
-        closeModal()
-        toast('프로필이 삭제되었어요')
-        router.push('/browse')
-        return
-      }
-
-      // 활성화/비활성화 토글
-      const nextActive = !profile.isActive
-      const toggled = await setProfileActive(profile.id, password, nextActive)
-      if (!reportFailure(toggled)) return
-      setProfile({ ...profile, isActive: nextActive })
-      closeModal()
-      toast(nextActive ? '프로필을 다시 활성화했어요 🎉' : '프로필을 비활성화했어요 💤')
     } catch (err) {
-      toast(err instanceof Error ? err.message : '처리 중 문제가 생겼어요. 다시 시도해 주세요.', 'error')
+      toast(err instanceof Error ? err.message : '확인 중 문제가 생겼어요', 'error')
+      return
     } finally {
       setProcessing(false)
     }
+
+    await runAction(action, password)
+  }
+
+  // 기존 비밀번호 프로필을 내 계정으로 가져오기 (로그인이 먼저 필요합니다)
+  const startClaim = () => {
+    if (!profile) return
+    if (!loggedIn) {
+      // 로그인 후 이 펭귄으로 바로 돌아오도록 기억해 둡니다
+      localStorage.setItem(CLAIM_TARGET_KEY, profile.id)
+      toast('먼저 로그인하면 이 펭귄을 계정에 연결할 수 있어요 🐧')
+      router.push('/login')
+      return
+    }
+    setAction('claim')
   }
 
   if (loading) return <LoadingPenguin />
@@ -404,25 +578,123 @@ function ProfileDetail() {
         🔗 공유하기
       </button>
 
+      {/* ── 내 계정에 연결하기 (아직 비밀번호로만 관리되는 펭귄) ── */}
+      {claimable && (
+        <button
+          type="button"
+          onClick={startClaim}
+          className="w-full min-h-[44px] flex items-center justify-center gap-1.5 rounded-2xl bg-white border border-dashed border-peri-300 hover:bg-peri-50 active:scale-[0.98] text-peri-600 text-sm font-semibold transition-all duration-150"
+        >
+          🔗 이 펭귄이 나예요 · 내 계정에 연결하기
+        </button>
+      )}
+
+      {/* 로그인한 본인이면 비밀번호를 묻지 않습니다.
+          어느 주소로 연결됐는지도 알려줍니다 — 다음 로그인에 그 주소가 필요하고,
+          주소를 여러 개 쓰는 사람은 기억하지 못하기 때문입니다.
+          세션에서 읽으므로 남의 프로필에서는 절대 보이지 않습니다 */}
+      {ownedByMe && (
+        <div className="rounded-2xl bg-peri-50 border border-peri-100 px-3.5 py-3 flex flex-col gap-2.5">
+          <div className="flex flex-col gap-0.5">
+            <p className="text-xs text-peri-600 font-semibold">
+              로그인 이메일
+            </p>
+            {myEmail && (
+              <p className="text-[11px] text-slate-400 truncate">{myEmail}</p>
+            )}
+          </div>
+          {pwOpen ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                로그인과 프로필 수정에 함께 쓰는 비밀번호예요. 다른 기기에서는
+                다시 로그인이 필요할 수 있어요
+              </p>
+              <input
+                type="password"
+                inputMode="numeric"
+                autoComplete="new-password"
+                maxLength={6}
+                placeholder={PASSWORD_HINT}
+                value={newPw}
+                onChange={(e) => setNewPw(e.target.value.replace(/\D/g, ''))}
+                className="w-full bg-white rounded-xl px-3 py-2.5 text-center text-base tracking-[0.4em] text-slate-700 placeholder-slate-300 placeholder:tracking-normal placeholder:text-xs border border-peri-100 focus:outline-none focus:ring-2 focus:ring-peri-200"
+              />
+              <input
+                type="password"
+                inputMode="numeric"
+                autoComplete="new-password"
+                maxLength={6}
+                placeholder="한 번 더"
+                value={newPw2}
+                onChange={(e) => setNewPw2(e.target.value.replace(/\D/g, ''))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') savePassword()
+                }}
+                className="w-full bg-white rounded-xl px-3 py-2.5 text-center text-base tracking-[0.4em] text-slate-700 placeholder-slate-300 placeholder:tracking-normal placeholder:text-xs border border-peri-100 focus:outline-none focus:ring-2 focus:ring-peri-200"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPwOpen(false)
+                    setNewPw('')
+                    setNewPw2('')
+                  }}
+                  className="flex-1 min-h-[40px] rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-500 text-xs font-bold transition-colors"
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  onClick={savePassword}
+                  disabled={savingPw}
+                  className="flex-1 min-h-[40px] rounded-xl bg-peri-400 hover:bg-peri-500 active:scale-[0.98] disabled:opacity-60 disabled:pointer-events-none text-white text-xs font-bold transition-all duration-150"
+                >
+                  {savingPw ? '저장 중...' : '저장'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setPwOpen(true)}
+                className="flex-1 min-h-[40px] rounded-xl bg-white border border-peri-200 hover:bg-peri-50 hover:border-peri-300 active:scale-[0.98] text-peri-600 text-xs font-bold transition-all duration-150"
+              >
+                비밀번호 설정
+              </button>
+              <button
+                type="button"
+                onClick={leave}
+                disabled={leaving}
+                className="flex-1 min-h-[40px] rounded-xl bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 active:scale-[0.98] disabled:opacity-60 disabled:pointer-events-none text-slate-500 text-xs font-bold transition-all duration-150"
+              >
+                {leaving ? '로그아웃 중...' : '로그아웃'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ── 관리 버튼 ── */}
       <div className="flex gap-2">
         <button
           type="button"
-          onClick={() => setAction('edit')}
+          onClick={() => startAction('edit')}
           className="flex-1 py-3 rounded-2xl bg-peri-400 hover:bg-peri-500 active:scale-[0.98] text-white text-sm font-semibold transition-all duration-150"
         >
           수정하기
         </button>
         <button
           type="button"
-          onClick={() => setAction('toggle')}
+          onClick={() => startAction('toggle')}
           className="flex-1 py-3 rounded-2xl bg-slate-400 hover:bg-slate-500 active:scale-[0.98] text-white text-sm font-semibold transition-all duration-150"
         >
           {profile.isActive ? '비활성화' : '활성화'}
         </button>
         <button
           type="button"
-          onClick={() => setAction('delete')}
+          onClick={() => startAction('delete')}
           className="flex-1 py-3 rounded-2xl bg-rose-400 hover:bg-rose-500 active:scale-[0.98] text-white text-sm font-semibold transition-all duration-150"
         >
           삭제하기
@@ -466,14 +738,16 @@ function ProfileDetail() {
               비밀번호 확인 🔒
             </h2>
             <p className="text-xs text-slate-400 -mt-2">
-              {ACTION_LABEL[action]}에는 등록할 때 입력한 비밀번호가 필요해요
+              {action === 'claim'
+                ? '등록할 때 정한 비밀번호를 넣어주세요. 예전에 4자리로 정했다면 앞에 00을 붙여 6자리로 넣으면 돼요 (1234 → 001234)'
+                : `${ACTION_LABEL[action]}에는 등록할 때 입력한 비밀번호가 필요해요`}
             </p>
             <input
               type="password"
               inputMode="numeric"
-              maxLength={4}
+              maxLength={6}
               autoFocus
-              placeholder="숫자 4자리"
+              placeholder={PASSWORD_HINT}
               value={password}
               onChange={e => setPassword(e.target.value.replace(/\D/g, ''))}
               onKeyDown={e => {

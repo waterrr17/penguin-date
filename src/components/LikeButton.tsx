@@ -1,8 +1,13 @@
 'use client'
 
 import { useState } from 'react'
-import { getMySession, setMySession } from '@/lib/matching'
+import { myCredential, setMySession } from '@/lib/matching'
 import { sendLike, type SendLikeResult } from '@/lib/likes'
+import { wrongPasswordMessage } from '@/lib/supabase'
+import { ACCOUNT_SESSION } from '@/lib/editAuth'
+import { PASSWORD_HINT } from '@/lib/auth'
+import { useMyAccount } from '@/lib/useMyAccount'
+import { toast } from '@/components/common/Toast'
 import type { Profile } from '@/types'
 
 interface Props {
@@ -28,6 +33,13 @@ export default function LikeButton({
   const [password, setPassword] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const { ownedId } = useMyAccount()
+
+  // 비밀번호 모달이 열려 있을 때는 그 안에, 아니면 토스트로 알려줍니다
+  const fail = (message: string) => {
+    if (askPassword) setError(message)
+    else toast(message, 'error')
+  }
 
   const submit = async (pw: string) => {
     if (sending || !pw) return
@@ -36,29 +48,35 @@ export default function LikeButton({
     try {
       const result = await sendLike(me.id, pw, profile.id)
       if (result === 'wrong-password') {
-        setError('비밀번호가 일치하지 않아요')
+        // 계정으로 보내는 중이었다면 비밀번호가 아니라 로그인이 풀린 것입니다
+        fail(
+          pw === ACCOUNT_SESSION
+            ? '로그인이 풀렸어요. 다시 로그인해 주세요 🐧'
+            : await wrongPasswordMessage(me.id),
+        )
         return
       }
       if (result === 'no-db') {
-        setError('아직 DB가 연결되지 않았어요')
+        fail('아직 DB가 연결되지 않았어요')
         return
       }
-      // 성공했으니 이 비밀번호를 기억해 뒀다가 다음 관심 보내기에는 다시 묻지 않습니다
-      setMySession(me.id, pw)
+      // 비밀번호로 보냈을 때만 기억해 둡니다 (계정 표식은 저장할 값이 없습니다)
+      if (pw !== ACCOUNT_SESSION) setMySession(me.id, pw)
       setAskPassword(false)
       setPassword('')
       onResult(result)
     } catch (err) {
-      setError(err instanceof Error ? err.message : '처리 중 문제가 생겼어요')
+      fail(err instanceof Error ? err.message : '처리 중 문제가 생겼어요')
     } finally {
       setSending(false)
     }
   }
 
   const handleClick = () => {
-    const session = getMySession()
-    if (session && session.id === me.id) {
-      submit(session.password)
+    // 계정에 연결된 내 펭귄이거나, 이미 비밀번호를 확인해 둔 경우엔 바로 보냅니다
+    const credential = myCredential(me.id, ownedId)
+    if (credential) {
+      submit(credential)
     } else {
       setError(null)
       setAskPassword(true)
@@ -108,9 +126,9 @@ export default function LikeButton({
             <input
               type="password"
               inputMode="numeric"
-              maxLength={4}
+              maxLength={6}
               autoFocus
-              placeholder="숫자 4자리"
+              placeholder={PASSWORD_HINT}
               value={password}
               onChange={(e) => setPassword(e.target.value.replace(/\D/g, ''))}
               onKeyDown={(e) => {
