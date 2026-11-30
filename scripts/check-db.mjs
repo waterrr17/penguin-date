@@ -165,6 +165,7 @@ async function main() {
     ['send_like', { p_from_id: ZERO, p_password: TEST_PW, p_to_id: ZERO, p_message: null }],
     ['fetch_pebble_box', { p_id: ZERO, p_password: TEST_PW }],
     ['cancel_like', { p_from_id: ZERO, p_password: TEST_PW, p_to_id: ZERO }],
+    ['admin_list_pebbles', { p_password: TEST_PW }],
     ['set_profile_password', { p_id: ZERO, p_new: TEST_PW }],
     ['claim_pending_profile', {}],
     ['claim_profile', { p_id: ZERO, p_password: TEST_PW }],
@@ -203,6 +204,14 @@ async function main() {
     const res = await rest(`profiles?select=${col}&limit=1`)
     r.check(
       `${col} 가 anon 에 노출되지 않음`,
+      !res.ok,
+      res.ok ? '⚠️ 읽힙니다!' : `거부됨 (HTTP ${res.status})`,
+    )
+  }
+  {
+    const res = await rest('pebble_wallets?select=profile_id&limit=1')
+    r.check(
+      'pebble_wallets 가 anon 에 노출되지 않음',
       !res.ok,
       res.ok ? '⚠️ 읽힙니다!' : `거부됨 (HTTP ${res.status})`,
     )

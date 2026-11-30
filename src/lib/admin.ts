@@ -191,3 +191,46 @@ export async function setAdminMatchStatus(
 
   if (error) throw new Error(error.message)
 }
+
+/* ── 조약돌 (docs/supabase-migration-pebble-wallet.sql) ── */
+
+export interface PebbleStatus {
+  left: number
+  limit: number
+}
+
+// 펭귄별 남은 조약돌 (profile id → 상태)
+export async function fetchAdminPebbles(
+  password: string,
+): Promise<Map<string, PebbleStatus> | null> {
+  if (!supabase) return null
+
+  const { data, error } = await supabase.rpc('admin_list_pebbles', {
+    p_password: password,
+  })
+
+  if (error) throw new Error(error.message)
+  return new Map(
+    (data as { profile_id: string; pebbles_left: number; pebble_limit: number }[]).map(
+      (row) => [row.profile_id, { left: row.pebbles_left, limit: row.pebble_limit }],
+    ),
+  )
+}
+
+// 조약돌 충전. 최대 개수를 넘으면 최대 개수까지만 채워집니다. 충전 후 잔액을 돌려줍니다
+export async function adminChargePebbles(
+  password: string,
+  profileId: string,
+  amount: number,
+): Promise<number | null> {
+  if (!supabase) return null
+
+  const { data, error } = await supabase.rpc('admin_charge_pebbles', {
+    p_password: password,
+    p_profile_id: profileId,
+    p_amount: amount,
+  })
+
+  if (error) throw new Error(error.message)
+  return Number(data)
+}

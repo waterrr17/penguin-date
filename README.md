@@ -67,7 +67,8 @@ npm run smoke -- --prod           # 배포본 화면
 - **기존 펭귄을 계정에 연결하기** — 이메일 없이 등록했던 프로필은 로그인한 뒤 자기 프로필에서 "이 펭귄이 나예요 · 내 계정에 연결하기"를 눌러 6자리 비밀번호(예전 4자리면 `00` + 4자리)로 한 번만 본인 확인하면 연결됩니다(`claim_profile()`). 이때 입력한 값이 계정 비밀번호로도 설정되어 다음부터는 이메일 + 같은 비밀번호로 로그인됩니다. 한 계정에 한 마리만 연결할 수 있습니다. 버튼은 로그인했고 아직 아무 펭귄도 연결하지 않은 계정에만 보이며, 아직 연결 안 한 사람에게는 둘러보기 화면이 안내를 띄웁니다. 친구들 이메일을 미리 알고 있다면 `docs/supabase-migration-existing-emails.sql`로 `pending_email`을 채워두면 이 과정 없이 로그인만으로 연결됩니다
 - **주선자 관리** — 주선자는 `matchmakers` 테이블로 관리(주선자 1 : 프로필 N). 앱에서는 조회만 가능하며, 주선자 추가는 Supabase 대시보드 > Table Editor에서 합니다
 - **조약돌 보내기** — 관심 보내기는 펭귄이 마음에 드는 상대에게 조약돌을 건네는 컨셉입니다 🪨. 한 사람당 **조약돌 3개**(DB `pebble_limit()` 한 곳에서 정함)를 가지고, 보낼 때마다 1개씩 씁니다. 말풍선·상세 페이지의 「조약돌 보내기 🪨」를 누르면 아래에서 창이 올라와 남은 개수를 보여주고 **한마디**를 적게 합니다(최대 200자, 비우면 placeholder인 "만나보고 싶어요"로 보내짐). 비밀번호를 아직 확인하지 않았으면 같은 창에서 함께 받습니다. 서로 조약돌을 주고받으면 지금처럼 매칭이 성사됩니다. 남은 개수 확인·차감은 `send_like()` RPC가 보내는 사람 행을 잠그고 처리해 동시에 눌러도 3개를 넘지 않습니다. 조약돌 도입 전에 보낸 관심은 개수에서 빼지 않습니다(`likes.uses_pebble = false`) — `docs/supabase-migration-pebbles.sql`
-- **관심 목록** (`/pebbles`) — 헤더 「🐧 내 펭귄」 메뉴의 **🪨 관심 목록**에서 들어갑니다. 남은 조약돌, **나에게 온 조약돌**(보낸 펭귄과 한마디), **내가 보낸 조약돌**을 보여주고, 매칭된 상대에는 "매칭 성사 🎉"가 붙습니다. 카드를 누르면 그 펭귄의 상세 페이지로 가서 조약돌을 돌려줄 수 있습니다. 내가 보낸 조약돌은 **「조약돌 거두기」** 로 취소할 수 있고 조약돌 1개가 돌아옵니다. 돌아와도 최대 3개까지만 가지며(`pebbles_left()`가 상한으로 묶음), 조약돌 도입 전에 보낸 관심은 거둬도 돌아오는 조약돌이 없습니다. 이미 매칭된 상대에게 보낸 조약돌은 거둘 수 없고, 받은 사람에게는 따로 알리지 않습니다(`cancel_like()` RPC — `docs/supabase-migration-pebble-cancel.sql`). 계정에 연결된 내 펭귄 기준이라 로그인이 필요합니다(`fetch_pebble_box()` RPC)
+- **관심 목록** (`/pebbles`) — 헤더 「🐧 내 펭귄」 메뉴의 **🪨 관심 목록**에서 들어갑니다. 남은 조약돌, **나에게 온 조약돌**(보낸 펭귄과 한마디), **내가 보낸 조약돌**을 보여주고, 매칭된 상대에는 "매칭 성사 🎉"가 붙습니다. 카드를 누르면 그 펭귄의 상세 페이지로 가서 조약돌을 돌려줄 수 있습니다. 내가 보낸 조약돌은 **「조약돌 거두기」** 로 취소할 수 있고 조약돌 1개가 돌아옵니다. 돌아와도 최대 3개까지만 가지며(`pebbles_left()`가 상한으로 묶음), 조약돌 도입 전에 보낸 관심은 거둬도 돌아오는 조약돌이 없습니다. 이미 매칭된 상대에게 보낸 조약돌은 거둘 수 없고, 받은 사람에게는 따로 알리지 않습니다(`cancel_like()` RPC — `docs/supabase-migration-pebble-cancel.sql`).
+- **조약돌 충전** (`/admin` "사용자 목록" 탭) — 펭귄마다 남은 조약돌이 도트로 보이고, **+1** 또는 **채우기**(최대치까지)로 충전합니다. 충전해도 최대 3개를 넘지 않습니다. 남은 조약돌은 `pebble_wallets` 테이블에 펭귄별로 저장되며(보내기 −1, 거두기 +1, 충전 +N, 항상 0~최대치), anon은 직접 읽거나 쓸 수 없고 RPC로만 바뀝니다. 지갑이 없는 새 펭귄은 3개로 시작합니다 — `docs/supabase-migration-pebble-wallet.sql` 계정에 연결된 내 펭귄 기준이라 로그인이 필요합니다(`fetch_pebble_box()` RPC)
 - **조약돌 메일 알림** — 조약돌을 받으면 받은 사람에게 메일이 갑니다(보낸 펭귄·한마디·관심 목록 링크, 매칭이면 매칭 안내). `likes` 트리거가 `pg_net`으로 Edge Function `supabase/functions/notify-pebble`을 부르고, 함수가 **Gmail SMTP(465)** 로 보냅니다 — DB에서는 SMTP로 직접 보낼 수 없고, Resend는 도메인 인증 없이는 친구들에게 보낼 수 없어서 이렇게 나눴습니다. 받는 주소는 계정 이메일, 없으면 등록 때 적은 이메일입니다. Gmail 계정·앱 비밀번호는 Edge Function secrets에, 함수 주소와 공유 비밀값은 Vault(`pebble_mail_url`, `pebble_mail_secret`)에 둡니다. 메일이 실패해도 조약돌 보내기는 성공합니다
 - **매칭 현황 관리** (`/admin` "매칭 현황" 탭) — 서로 관심을 보내 성사된 매칭을 관리자 화면에서 확인합니다. 양쪽 펭귄과 각자의 주선자 이름이 함께 보이고, 관리자가 오프라인(카톡 등)으로 연락처를 전달한 뒤 "연결 완료로 표시"를 누르면 상태가 바뀝니다. 앱이 직접 연락처를 주고받지는 않습니다. 아직 주선자 개별 로그인이 없어 기존 관리자 비밀번호로 대신 확인합니다
 - **버그 신고** — 헤더 「🐧 내 펭귄」 메뉴의 **🐞 버그 신고**를 누르면 아래에서 신고 창이 올라옵니다(`openBugReport()`, `src/components/common/BugReportDialog.tsx`). 예상 못 한 에러 토스트에는 **「신고하기」** 버튼이 붙어(`toast(message, 'error', { report: true })`, 6초 노출) 로그인하지 않은 사람도 바로 신고할 수 있고, 이때 뜬 에러 문구가 함께 전달됩니다. 비밀번호 틀림 같은 안내성 에러에는 버튼을 붙이지 않습니다. 신고에는 현재 화면 주소·기기 정보(user agent)가 자동으로 붙고, 로그인한 본인 펭귄이 있으면 DB가 확인한 뒤 함께 기록합니다. 관리자는 `/admin` **「버그 신고」** 탭에서 목록을 보고 "처리 완료로 표시"를 누릅니다. 테이블은 anon이 직접 읽고 쓸 수 없고 RPC로만 다룹니다 — `docs/supabase-migration-bug-reports.sql`
@@ -103,7 +104,8 @@ npm run smoke -- --prod           # 배포본 화면
    11. (선택) 버그 신고 메일 알림을 받으려면 resend.com에서 API 키를 발급받고, `docs/supabase-migration-bug-report-email.sql` 맨 위 안내대로 Vault에 `resend_api_key`·`bug_report_email_to`를 넣은 뒤 파일을 실행합니다. 도메인 인증 없이 쓰면 Resend에 가입한 이메일 주소로만 보낼 수 있습니다
    12. **SQL Editor**에서 `docs/supabase-migration-pebbles.sql`을 실행합니다 (조약돌 3개·한마디·관심 목록 RPC·메일 트리거)
    13. **SQL Editor**에서 `docs/supabase-migration-pebble-cancel.sql`을 실행합니다 (보낸 조약돌 거두기, 최대 3개 상한)
-   14. (선택) 조약돌 메일 알림을 켜려면 Edge Function을 배포합니다. [Supabase CLI](https://supabase.com/docs/guides/cli)가 필요합니다
+   14. **SQL Editor**에서 `docs/supabase-migration-pebble-wallet.sql`을 실행합니다 (펭귄별 조약돌 지갑, 관리자 충전)
+   15. (선택) 조약돌 메일 알림을 켜려면 Edge Function을 배포합니다. [Supabase CLI](https://supabase.com/docs/guides/cli)가 필요합니다
        ```bash
        supabase login
        supabase link --project-ref <프로젝트ID>
@@ -111,7 +113,7 @@ npm run smoke -- --prod           # 배포본 화면
        supabase functions deploy notify-pebble --no-verify-jwt
        ```
        그다음 SQL Editor에서 Vault에 함수 주소와 같은 비밀값을 넣습니다 (`docs/supabase-migration-pebbles.sql` 4번 안내). Supabase Edge Functions는 587 포트가 막혀 있어 465(SSL)로 보냅니다
-   15. (선택) 기존 등록자의 이메일을 알고 있으면 `docs/supabase-migration-existing-emails.sql`에 주소를 채워 실행합니다
+   16. (선택) 기존 등록자의 이메일을 알고 있으면 `docs/supabase-migration-existing-emails.sql`에 주소를 채워 실행합니다
 4. 대시보드 > **Table Editor**에서 `matchmakers` 테이블에 주선자 이름을 추가합니다.
 5. 대시보드 > **Settings > API**에서 Project URL과 anon key를 확인합니다.
 6. `.env.local.example`을 `.env.local`로 복사하고 값을 채웁니다:

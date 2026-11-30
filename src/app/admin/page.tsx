@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import PenguinAvatar from '@/components/PenguinAvatar'
+import PixelPebble from '@/components/PixelPebble'
 import { confirmDialog } from '@/components/common/ConfirmDialog'
 import { birthYearLabel } from '@/lib/age'
 import { profileLook } from '@/lib/profileLook'
@@ -9,9 +10,11 @@ import { fetchProfiles } from '@/lib/supabase'
 import {
   ADMIN_PASSWORD_KEY,
   addMatchmaker,
+  adminChargePebbles,
   adminSetProfileActive,
   deleteMatchmaker,
   fetchAdminMatches,
+  fetchAdminPebbles,
   fetchMatchmakerStats,
   renameMatchmaker,
   setAdminMatchStatus,
@@ -19,6 +22,7 @@ import {
   type AdminMatch,
   type MatchmakerStat,
   type MatchSide,
+  type PebbleStatus,
 } from '@/lib/admin'
 import {
   fetchBugReports,
@@ -381,6 +385,8 @@ function MatchmakerRow({
 
 function ProfileSection({ password }: { password: string }) {
   const [profiles, setProfiles] = useState<Profile[] | null>(null)
+  // 펭귄별 남은 조약돌 — 지갑 마이그레이션 전이면 null 이라 조약돌 줄을 숨깁니다
+  const [pebbles, setPebbles] = useState<Map<string, PebbleStatus> | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -391,7 +397,12 @@ function ProfileSection({ password }: { password: string }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : '불러오지 못했어요')
     }
-  }, [])
+    try {
+      setPebbles(await fetchAdminPebbles(password))
+    } catch {
+      setPebbles(null)
+    }
+  }, [password])
 
   useEffect(() => {
     load()
@@ -406,6 +417,28 @@ function ProfileSection({ password }: { password: string }) {
       await load()
     } catch (err) {
       setError(err instanceof Error ? err.message : '처리 중 문제가 생겼어요')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // 조약돌 충전 — 최대 개수를 넘지 않게 DB 가 맞춥니다
+  const charge = async (profile: Profile, amount: number) => {
+    if (busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      const left = await adminChargePebbles(password, profile.id, amount)
+      if (left != null) {
+        setPebbles((prev) => {
+          const next = new Map(prev ?? [])
+          const limit = prev?.get(profile.id)?.limit ?? left
+          next.set(profile.id, { left, limit })
+          return next
+        })
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '충전하지 못했어요')
     } finally {
       setBusy(false)
     }
@@ -466,6 +499,13 @@ function ProfileSection({ password }: { password: string }) {
                   {profile.gender === 'male' ? ' · 남성' : ' · 여성'}
                   {profile.matchmakerName ? ` · ${profile.matchmakerName}` : ''}
                 </p>
+                {pebbles?.get(profile.id) && (
+                  <PebbleCharger
+                    status={pebbles.get(profile.id)!}
+                    busy={busy}
+                    onCharge={(amount) => charge(profile, amount)}
+                  />
+                )}
               </div>
 
               <button
@@ -484,6 +524,46 @@ function ProfileSection({ password }: { password: string }) {
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+function PebbleCharger({
+  status,
+  busy,
+  onCharge,
+}: {
+  status: PebbleStatus
+  busy: boolean
+  onCharge: (amount: number) => void
+}) {
+  const full = status.left >= status.limit
+  return (
+    <div className="mt-1.5 flex items-center gap-1.5">
+      <div className="flex gap-0.5" aria-label={`조약돌 ${status.left}/${status.limit}`}>
+        {Array.from({ length: status.limit }, (_, i) => (
+          <PixelPebble key={i} size={15} empty={i >= status.left} />
+        ))}
+      </div>
+      <span className="text-[11px] text-slate-500">
+        {status.left}/{status.limit}
+      </span>
+      <button
+        type="button"
+        disabled={busy || full}
+        onClick={() => onCharge(1)}
+        className="ml-auto min-h-[28px] px-2 rounded-lg bg-peri-50 hover:bg-peri-100 disabled:opacity-40 text-peri-600 text-[11px] font-semibold transition-colors"
+      >
+        +1
+      </button>
+      <button
+        type="button"
+        disabled={busy || full}
+        onClick={() => onCharge(status.limit - status.left)}
+        className="min-h-[28px] px-2 rounded-lg bg-peri-50 hover:bg-peri-100 disabled:opacity-40 text-peri-600 text-[11px] font-semibold transition-colors"
+      >
+        채우기
+      </button>
     </div>
   )
 }
