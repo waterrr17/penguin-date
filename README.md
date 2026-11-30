@@ -9,10 +9,32 @@ npm install
 npm run dev       # 로컬 개발 서버 (localhost:3000)
 npm run build     # 프로덕션 빌드 (out/ 에 정적 파일 생성)
 npm run lint      # ESLint 검사
+npm run smoke     # 화면 스모크 테스트 (로컬). `-- --prod` 로 배포본 확인
+npm run check-db  # DB 마이그레이션·보안 검증
 npm run deploy    # GitHub Pages 배포 (빌드 후 gh-pages -d out)
 ```
 
 배포 주소: https://waterrr17.github.io/penguin-date
+
+## 배포 전 확인
+
+테스트 러너나 추가 의존성 없이, 설치된 Chrome 과 Supabase 에 직접 물어서 확인합니다.
+
+```bash
+npm run lint && npm run build     # 정적 검사
+npm run smoke                     # 로컬 화면 (개발 서버가 떠 있어야 합니다)
+npm run check-db                  # DB·보안
+npm run deploy
+npm run smoke -- --prod           # 배포본 화면
+```
+
+- **`npm run smoke`** — 설치된 Chrome 을 헤드리스로 띄워 실제로 클릭·입력합니다. 로그인 화면(비밀번호 6자리, 메일 링크 전환), 둘러보기(프로필 로드·펭귄 고르기·궁합 ✨), 등록(자리수 검증), 콜백(만료 안내)까지 26개 항목. **읽기만 하므로 DB 에 아무것도 쓰지 않습니다.** Chrome 경로가 다르면 `CHROME_PATH` 로 알려주세요
+  - "프로필 정상 로드 (경고 배너 없음)" 항목이 RLS 정책 사고(로그인하면 펭귄이 전부 안 보이는 문제)를 잡습니다
+- **`npm run check-db`** — 코드가 쓰는 RPC 13개가 실제로 있는지(404 면 마이그레이션 미실행), `password`·`pending_email` 이 anon 에 안 읽히는지, `can_manage`·`password_matches` 직접 호출이 막혔는지, 5회 잠금·`00`+4자리 승격·중복 이메일 차단이 실제로 동작하는지 32개 항목
+  - 쓰기 검증은 일회용 프로필로 하고 끝나면 지웁니다. `is_active: false` 로 만들어 정리가 늦어도 둘러보기에 보이지 않습니다
+  - 잠금 테스트를 한 프로필은 10분간 삭제가 거부됩니다(정상 동작). 다음 실행 시작 때 자동 정리되고, 그동안 비활성이라 아무에게도 보이지 않습니다
+- 둘 다 실패가 있으면 **종료 코드 1** 이라 `&&` 로 이어 쓰거나 CI 에 그대로 넣을 수 있습니다
+- 계정 로그인 자체(이메일+비밀번호, 메일 링크 왕복)는 실제 자격증명과 메일함이 필요해 자동 확인 대상이 아닙니다 — 손으로 확인해 주세요
 
 ## 개발 환경
 

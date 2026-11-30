@@ -72,6 +72,9 @@
 - [x] 비밀번호 6자리 통합 — 계정 로그인과 프로필 관리에 같은 숫자 6자리. 기존 4자리는 앞에 `00`(1234 → 001234), 해시라 DB에서 못 고치므로 검증 시 호환 + 자동 승격 — `docs/supabase-migration-six-digit-password.sql`
 - [x] 이메일 + 비밀번호 로그인 — `signInWithPassword()`. 매직링크는 비밀번호 미설정·분실 시 경로로 유지(별도 재설정 플로우 불필요)
 - [x] 비밀번호 설정·변경 — 내 프로필 계정 박스의 「비밀번호 설정」. 계정(`updateUser`)과 프로필(`set_profile_password()`)을 같은 값으로 함께 바꾸고, RPC가 로그인한 본인만 허용해 어긋남을 DB에서 막습니다 — `docs/supabase-migration-set-password.sql`
+- [x] 같은 이메일로 펭귄 두 마리 등록되는 문제 — 등록 순서를 "계정 먼저 → 프로필 나중"으로. 미확인 계정 재등록은 화면에서 안 막히므로 `pending_email` 부분 unique 인덱스로 DB에서 차단, 로그인 상태에서는 이메일 입력칸을 계정 이메일로 고정 — `docs/supabase-migration-pending-email-unique.sql`
+- [x] 배포 전 자동 확인 — `npm run smoke`(화면 26항목, 설치된 Chrome 헤드리스 + CDP)와 `npm run check-db`(DB·보안 32항목). 추가 의존성 0개, 실패 시 종료 코드 1
+- [ ] 단위 테스트 — `compatibility()` 궁합 계산 분기(본인/동성/비활성/나이·키 양방향/조건 없음). Vitest 필요
 - [ ] 알림 메일 실제 발송 (관심 받음 / 매칭 성사) — 지금은 계정 확인·로그인 링크만 보냅니다. Edge Function 필요
 - [ ] 이메일 변경 — Supabase `updateUser({ email })` 는 기존·새 주소 양쪽에 확인 메일을 보내므로 `/auth/callback` 에서 `type=email_change` 처리와 "확인 대기 중" 표시가 필요합니다. 당장은 대시보드 Authentication > Users 에서 직접 변경
 - [ ] 마이페이지 (`/mypage`) — 내 프로필 보기·수정·쉬기·삭제를 한 화면에서
