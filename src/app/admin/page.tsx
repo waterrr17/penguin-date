@@ -10,6 +10,7 @@ import { fetchProfiles } from '@/lib/supabase'
 import {
   ADMIN_PASSWORD_KEY,
   addMatchmaker,
+  adminCancelMatch,
   adminChargePebbles,
   adminSetProfileActive,
   deleteMatchmaker,
@@ -602,6 +603,29 @@ function MatchSection({ password }: { password: string }) {
     }
   }
 
+  // 매칭 취소 — 주고받은 조약돌 기록도 지워져 다시 저절로 매칭되지 않습니다
+  const cancelMatch = async (m: AdminMatch) => {
+    if (busy) return
+    const ok = await confirmDialog(
+      `${m.a.name} 💕 ${m.b.name} 매칭을 취소할까요?\n` +
+        '두 사람이 주고받은 조약돌 기록도 지워지고, 조약돌은 1개씩 돌려받아요. ' +
+        '당사자에게 따로 알림은 가지 않아요.',
+      { danger: true, confirmText: '매칭 취소' },
+    )
+    if (!ok) return
+
+    setBusy(m.id)
+    setError(null)
+    try {
+      await adminCancelMatch(password, m.id)
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '처리 중 문제가 생겼어요')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   if (list === null) {
     return <p className="text-sm text-slate-500 text-center py-8">불러오는 중...</p>
   }
@@ -652,6 +676,15 @@ function MatchSection({ password }: { password: string }) {
                   : busy === m.id
                     ? '처리 중...'
                     : '연결 완료로 표시'}
+              </button>
+
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => cancelMatch(m)}
+                className="self-center min-h-[32px] px-3 rounded-full text-[11px] font-semibold text-slate-400 hover:text-rose-500 hover:bg-rose-50 disabled:opacity-50 transition-colors"
+              >
+                매칭 취소
               </button>
             </div>
           ))}

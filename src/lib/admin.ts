@@ -192,6 +192,24 @@ export async function setAdminMatchStatus(
   if (error) throw new Error(error.message)
 }
 
+// 매칭 취소 — 매칭과 두 사람이 주고받은 조약돌 기록을 함께 지우고,
+// 조약돌로 보낸 쪽에 1개씩 돌려줍니다 (docs/supabase-migration-admin-cancel-match.sql).
+// 이미 없는 매칭이면 false
+export async function adminCancelMatch(
+  password: string,
+  matchId: string,
+): Promise<boolean | null> {
+  if (!supabase) return null
+
+  const { data, error } = await supabase.rpc('admin_cancel_match', {
+    p_password: password,
+    p_match_id: matchId,
+  })
+
+  if (error) throw new Error(error.message)
+  return data === true
+}
+
 /* ── 조약돌 (docs/supabase-migration-pebble-wallet.sql) ── */
 
 export interface PebbleStatus {

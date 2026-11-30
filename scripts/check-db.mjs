@@ -166,6 +166,7 @@ async function main() {
     ['fetch_pebble_box', { p_id: ZERO, p_password: TEST_PW }],
     ['cancel_like', { p_from_id: ZERO, p_password: TEST_PW, p_to_id: ZERO }],
     ['admin_list_pebbles', { p_password: TEST_PW }],
+    ['admin_cancel_match', { p_password: TEST_PW, p_match_id: ZERO }],
     ['set_profile_password', { p_id: ZERO, p_new: TEST_PW }],
     ['claim_pending_profile', {}],
     ['claim_profile', { p_id: ZERO, p_password: TEST_PW }],
