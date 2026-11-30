@@ -38,7 +38,9 @@ const TEST_PREFIX = '__검증용'
 // 비밀번호를 고정해 둡니다 — 이전 실행이 남긴 프로필도 정리할 수 있어야 합니다.
 // '002468' 은 4자리 호환 테스트에서 승격된 값, '2468' 은 승격 전 값입니다
 const TEST_PW = '135790'
-const KNOWN_PW = [TEST_PW, '002468', '2468']
+// 후보는 2개까지만 — 삭제 시도도 비밀번호 시도로 집계되므로 5회 한도를 넘기면
+// 스스로 잠금을 걸게 됩니다. '002468' 은 4자리 호환 테스트에서 승격된 값입니다
+const KNOWN_PW = [TEST_PW, '002468']
 
 // ── 일회용 프로필 ────────────────────────────────────────────
 // ⚠️ Prefer: return=representation 은 쓸 수 없습니다 — PostgREST 가 모든 컬럼에
@@ -85,13 +87,26 @@ async function findTestProfiles() {
   return res.ok ? res.json() : []
 }
 
-// 검증용 프로필을 지웁니다. 비밀번호 잠금 중이면 can_manage 가 잠금을 먼저 보고
-// 거부하므로 지울 수 없습니다 (정상 동작). 잠금 남은 시간을 함께 돌려줍니다
+// 검증용 프로필을 지웁니다.
+//
+// ⚠️ 삭제 시도 자체가 비밀번호 시도로 집계됩니다. 틀린 비밀번호를 여러 개
+//    돌려보거나 재시도를 반복하면 5회를 넘겨 **스스로 10분 잠금을 걸고,
+//    매번 갱신해 영구히 못 지우는 상태**가 됩니다. 그래서:
+//      1) 지우기 전에 잠금 상태를 먼저 확인하고, 잠겨 있으면 **시도하지 않습니다**
+//      2) 후보 비밀번호는 2개까지만 (5회 한도 안쪽)
+//      3) 실패해도 재시도하지 않고 보고만 합니다 — 다음 실행 때 지워집니다
 async function cleanup() {
   const rows = await findTestProfiles()
-  const locked = []
+  const skipped = []
 
   for (const row of rows) {
+    // 잠긴 프로필은 건드리지 않습니다 (시도하면 잠금이 갱신됩니다)
+    const secs = Number(await (await rpc('password_lock_seconds', { p_id: row.id })).json())
+    if (secs > 0) {
+      skipped.push({ name: row.name, seconds: secs, reason: 'locked' })
+      continue
+    }
+
     let gone = false
     for (const pw of KNOWN_PW) {
       if (await asBool(await rpc('delete_profile', { p_id: row.id, p_password: pw }))) {
@@ -99,14 +114,11 @@ async function cleanup() {
         break
       }
     }
-    if (!gone) {
-      const secs = Number(await (await rpc('password_lock_seconds', { p_id: row.id })).json())
-      locked.push({ name: row.name, seconds: secs })
-    }
+    if (!gone) skipped.push({ name: row.name, seconds: 0, reason: 'password' })
   }
 
   const left = await findTestProfiles()
-  return { removed: rows.length - left.length, left, locked }
+  return { removed: rows.length - left.length, left, skipped }
 }
 
 async function main() {
@@ -252,11 +264,15 @@ async function main() {
   // 잠금 테스트를 한 프로필은 10분간 삭제가 거부됩니다 (정상 동작).
   // is_active: false 로 만들었으므로 둘러보기에는 보이지 않고,
   // 다음 실행 시작 때 정리됩니다
-  const onlyLocked = c.left.length > 0 && c.left.length === c.locked.length
-  r.check('검증용 프로필 정리', c.left.length === 0 || onlyLocked,
-    c.left.length === 0 ? `${c.removed}개 삭제` : `${c.removed}개 삭제, ${c.locked.length}개 잠금 중`)
-  for (const l of c.locked) {
-    r.note(`${l.name} — 잠금 ${Math.ceil(l.seconds / 60)}분 남음 (비활성, 다음 실행 때 정리)`)
+  const lockedOnly = c.skipped.every((x) => x.reason === 'locked')
+  r.check('검증용 프로필 정리', c.left.length === 0 || lockedOnly,
+    c.left.length === 0 ? `${c.removed}개 삭제` : `${c.removed}개 삭제, ${c.skipped.length}개 보류`)
+  for (const x of c.skipped) {
+    r.note(
+      x.reason === 'locked'
+        ? `${x.name} — 잠금 ${Math.ceil(x.seconds / 60)}분 남음, 시도하지 않고 넘깁니다 (비활성, 다음 실행 때 정리)`
+        : `${x.name} — 비밀번호를 몰라 지우지 못했습니다. 관리자 화면(/admin)에서 지워주세요`,
+    )
   }
 
   process.exit(r.finish() ? 0 : 1)

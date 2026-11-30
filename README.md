@@ -9,6 +9,7 @@ npm install
 npm run dev       # 로컬 개발 서버 (localhost:3000)
 npm run build     # 프로덕션 빌드 (out/ 에 정적 파일 생성)
 npm run lint      # ESLint 검사
+npm test          # 단위 테스트 (Vitest)
 npm run smoke     # 화면 스모크 테스트 (로컬). `-- --prod` 로 배포본 확인
 npm run check-db  # DB 마이그레이션·보안 검증
 npm run deploy    # GitHub Pages 배포 (빌드 후 gh-pages -d out)
@@ -21,12 +22,17 @@ npm run deploy    # GitHub Pages 배포 (빌드 후 gh-pages -d out)
 테스트 러너나 추가 의존성 없이, 설치된 Chrome 과 Supabase 에 직접 물어서 확인합니다.
 
 ```bash
-npm run lint && npm run build     # 정적 검사
+npm run lint && npx tsc --noEmit && npm test && npm run build   # 정적 검사 + 단위 테스트
 npm run smoke                     # 로컬 화면 (개발 서버가 떠 있어야 합니다)
 npm run check-db                  # DB·보안
 npm run deploy
 npm run smoke -- --prod           # 배포본 화면
 ```
+
+- **`npm test`** — 순수 함수 단위 테스트 23개 (Vitest). 브라우저도 DB도 필요 없어 즉시 끝납니다
+  - `compatibility()` 궁합 계산 15개 — 제외 조건(본인·동성·비활성·조건 없음), 나이·키 **양방향** 비교, 경계값, 키를 안 적은 사람을 떨어뜨리지 않는 `inRange` 의 null 처리. 양방향 중 한쪽을 빼거나 null 처리를 뒤집으면 해당 테스트가 정확히 실패하는 것까지 확인했습니다
+  - `ageFromBirthYear` 는 `new Date()` 를 쓰므로 `vi.setSystemTime` 으로 시간을 고정합니다 (해가 바뀌어도 안 깨집니다)
+  - `PASSWORD_PATTERN` 자리수·앵커 — Supabase Auth 의 최소 길이(6자)와 어긋나지 않게 못 박습니다
 
 - **`npm run smoke`** — 설치된 Chrome 을 헤드리스로 띄워 실제로 클릭·입력합니다. 로그인 화면(비밀번호 6자리, 메일 링크 전환), 둘러보기(프로필 로드·펭귄 고르기·궁합 ✨), 등록(자리수 검증), 콜백(만료 안내)까지 26개 항목. **읽기만 하므로 DB 에 아무것도 쓰지 않습니다.** Chrome 경로가 다르면 `CHROME_PATH` 로 알려주세요
   - "프로필 정상 로드 (경고 배너 없음)" 항목이 RLS 정책 사고(로그인하면 펭귄이 전부 안 보이는 문제)를 잡습니다
