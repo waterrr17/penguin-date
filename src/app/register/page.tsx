@@ -846,7 +846,7 @@ function RegisterForm() {
               <p className="text-[11px] text-slate-400 px-1 leading-relaxed">
                 {emailLocked
                   ? "로그인한 계정의 이메일로 등록돼요. 저장하면 바로 내 펭귄이 됩니다 🐧"
-                  : "관심을 받거나 매칭이 되면 메일로 알려드려요. 등록하면 확인 메일을 보내드립니다 🐧"}
+                  : "조약돌을 받거나 매칭이 되면 메일로 알려드려요. 등록하면 확인 메일을 보내드립니다 🐧"}
                 {!emailLocked && (
                   <>
                     <br />

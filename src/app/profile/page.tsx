@@ -560,9 +560,9 @@ function ProfileDetail() {
             setLiked(true)
             if (result === 'matched') {
               setMatched(true)
-              toast('매칭이 성사됐어요! 🎉 서로 관심을 보냈어요')
+              toast('매칭이 성사됐어요! 🎉 서로 조약돌을 주고받았어요')
             } else if (result === 'liked') {
-              toast('관심을 보냈어요 💌 상대도 관심을 보내면 매칭돼요')
+              toast('조약돌을 보냈어요 🪨 상대도 보내면 매칭돼요')
             }
           }}
           className="w-full min-h-[44px] rounded-2xl text-sm font-semibold"

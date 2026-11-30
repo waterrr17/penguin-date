@@ -16,8 +16,8 @@ const MENU_ITEM =
 
 // 헤더 오른쪽 버튼.
 //   비로그인 → 로그인 입구
-//   로그인   → 「🐧 내 펭귄」 메뉴 (프로필 / 로그아웃 / 버그 신고)
-//              아직 펭귄을 연결하지 않았으면 프로필 항목은 빠집니다
+//   로그인   → 「🐧 내 펭귄」 메뉴 (프로필 / 관심 목록 / 로그아웃 / 버그 신고)
+//              아직 펭귄을 연결하지 않았으면 프로필·관심 목록 항목은 빠집니다
 //              (연결 방법은 둘러보기 안내가 알려줍니다)
 export default function MyPenguinLink() {
   const { loggedIn, ownedId, ready, refresh } = useMyAccount()
@@ -100,6 +100,16 @@ export default function MyPenguinLink() {
               className={MENU_ITEM}
             >
               🐧 프로필
+            </Link>
+          )}
+          {ownedId && (
+            <Link
+              role="menuitem"
+              href="/pebbles"
+              onClick={() => setOpen(false)}
+              className={MENU_ITEM}
+            >
+              🪨 관심 목록
             </Link>
           )}
           <button
