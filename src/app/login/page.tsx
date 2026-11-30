@@ -157,11 +157,12 @@ export default function LoginPage() {
               <h2 className="font-display text-lg text-slate-800">
                 {useLink ? '메일 링크로 로그인' : '이메일로 로그인'}
               </h2>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                {useLink
-                  ? '비밀번호 없이, 메일로 받은 링크를 누르면 로그인돼요. 비밀번호를 아직 안 정했다면 이쪽으로 들어오세요.'
-                  : `등록할 때 정한 ${PASSWORD_HINT} 비밀번호를 넣어주세요. 프로필 수정에 쓰는 것과 같은 비밀번호예요.`}
-              </p>
+              {useLink && (
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  비밀번호 없이, 메일로 받은 링크를 누르면 로그인돼요. 비밀번호를
+                  아직 안 정했다면 이쪽으로 들어오세요.
+                </p>
+              )}
             </div>
 
             <input
@@ -210,13 +211,10 @@ export default function LoginPage() {
             >
               {useLink
                 ? '비밀번호로 로그인하기'
-                : '비밀번호를 모르겠어요 · 메일 링크로 받기'}
+                : '비밀번호를 모르겠어요'}
             </button>
 
             <p className="text-[11px] text-slate-400 text-center leading-relaxed">
-              전에 비밀번호로 등록한 펭귄이 있으면, 로그인한 뒤 그 펭귄을 내
-              계정에 연결할 수 있어요.
-              <br />
               아직 펭귄이 없다면{' '}
               <Link href="/register" className="text-peri-500 font-semibold">
                 프로필 등록
