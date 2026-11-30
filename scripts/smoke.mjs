@@ -42,7 +42,7 @@ async function main() {
         return {
           heading: document.querySelector('h2')?.innerText,
           hasPw: !!pw, max: pw?.maxLength, ph: pw?.placeholder,
-          toggle: byText('메일 링크')?.innerText,
+          toggle: byText('비밀번호를 모르겠어요')?.innerText,
         };`)
       r.check('비밀번호 입력칸이 기본 노출', s.hasPw)
       r.check('비밀번호 6자리 제한', s.max === 6, `placeholder="${s.ph}"`)
@@ -68,7 +68,7 @@ async function main() {
         (badEmail.match(/이메일 주소를[^\n]*/) || [''])[0])
 
       const link = await tab.evaluate(`${PAGE_HELPERS}
-        byText('메일 링크').click();
+        byText('비밀번호를 모르겠어요').click();
         return new Promise(res => setTimeout(() => res({
           heading: document.querySelector('h2')?.innerText,
           hasPw: !!document.querySelector('input[type=password]'),
