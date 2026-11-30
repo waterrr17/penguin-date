@@ -12,6 +12,7 @@ import {
   addMatchmaker,
   adminCancelMatch,
   adminChargePebbles,
+  adminResetPassword,
   adminSetProfileActive,
   deleteMatchmaker,
   fetchAdminMatches,
@@ -390,6 +391,10 @@ function ProfileSection({ password }: { password: string }) {
   const [pebbles, setPebbles] = useState<Map<string, PebbleStatus> | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // 방금 만든 임시 비밀번호 — 창을 닫으면 다시 볼 수 없습니다
+  const [resetResult, setResetResult] = useState<{ name: string; password: string } | null>(
+    null,
+  )
 
   const load = useCallback(async () => {
     try {
@@ -440,6 +445,27 @@ function ProfileSection({ password }: { password: string }) {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '충전하지 못했어요')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const resetPassword = async (profile: Profile) => {
+    if (busy) return
+    const ok = await confirmDialog(
+      `${profile.name} 님의 비밀번호를 초기화할까요?\n` +
+        '임시 비밀번호(숫자 6자리)가 만들어지고, 지금 비밀번호로는 더 이상 로그인할 수 없어요.',
+      { danger: true, confirmText: '초기화' },
+    )
+    if (!ok) return
+
+    setBusy(true)
+    setError(null)
+    try {
+      const temp = await adminResetPassword(password, profile.id)
+      if (temp) setResetResult({ name: profile.name, password: temp })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '초기화하지 못했어요')
     } finally {
       setBusy(false)
     }
@@ -509,22 +535,97 @@ function ProfileSection({ password }: { password: string }) {
                 )}
               </div>
 
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => toggle(profile)}
-                className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold shrink-0 transition-colors disabled:opacity-50 ${
-                  profile.isActive
-                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-600'
-                    : 'bg-peri-400 hover:bg-peri-500 text-white'
-                }`}
-              >
-                {profile.isActive ? '비활성화' : '활성화'}
-              </button>
+              <div className="flex flex-col gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => toggle(profile)}
+                  className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 ${
+                    profile.isActive
+                      ? 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                      : 'bg-peri-400 hover:bg-peri-500 text-white'
+                  }`}
+                >
+                  {profile.isActive ? '비활성화' : '활성화'}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => resetPassword(profile)}
+                  className="min-h-[28px] px-3 rounded-xl text-[11px] font-semibold text-slate-400 hover:text-rose-500 hover:bg-rose-50 disabled:opacity-50 transition-colors"
+                >
+                  비번 초기화
+                </button>
+              </div>
             </div>
           ))}
         </div>
       )}
+
+      {resetResult && (
+        <TempPasswordDialog
+          name={resetResult.name}
+          password={resetResult.password}
+          onClose={() => setResetResult(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+// 임시 비밀번호를 한 번만 보여주는 창 — 관리자가 받아 적거나 복사해서 전해줍니다
+function TempPasswordDialog({
+  name,
+  password,
+  onClose,
+}: {
+  name: string
+  password: string
+  onClose: () => void
+}) {
+  const [copied, setCopied] = useState(false)
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(password)
+      setCopied(true)
+    } catch {
+      // 복사가 막힌 브라우저면 화면의 숫자를 보고 전해주면 됩니다
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center px-6">
+      <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" />
+      <div className="relative w-full max-w-xs bg-white rounded-3xl p-5 shadow-xl flex flex-col items-center gap-3 text-center">
+        <span className="text-3xl">🔑</span>
+        <p className="text-sm text-slate-600">
+          <b className="font-semibold text-slate-800">{name}</b> 님의 임시 비밀번호
+        </p>
+        <p className="font-display text-3xl tracking-[0.3em] text-slate-800 select-all">
+          {password}
+        </p>
+        <p className="text-[11px] text-slate-400 leading-relaxed">
+          이 창을 닫으면 다시 볼 수 없어요. 본인에게 전해주고, 로그인한 뒤 내 프로필의
+          「비밀번호 설정」에서 바꾸도록 알려주세요.
+        </p>
+        <div className="w-full flex gap-2 mt-1">
+          <button
+            type="button"
+            onClick={copy}
+            className="flex-1 py-3 rounded-2xl bg-peri-50 hover:bg-peri-100 text-peri-600 text-sm font-semibold transition-colors"
+          >
+            {copied ? '복사했어요 ✓' : '복사'}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 py-3 rounded-2xl bg-slate-700 hover:bg-slate-800 text-white text-sm font-semibold transition-colors"
+          >
+            닫기
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

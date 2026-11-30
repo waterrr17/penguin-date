@@ -210,6 +210,23 @@ export async function adminCancelMatch(
   return data === true
 }
 
+// 비밀번호 초기화 — 프로필·로그인 비밀번호를 같은 임시 6자리로 바꾸고 잠금을 풉니다.
+// 새 임시 비밀번호를 돌려줍니다 (docs/supabase-migration-admin-reset-password.sql)
+export async function adminResetPassword(
+  password: string,
+  profileId: string,
+): Promise<string | null> {
+  if (!supabase) return null
+
+  const { data, error } = await supabase.rpc('admin_reset_password', {
+    p_password: password,
+    p_profile_id: profileId,
+  })
+
+  if (error) throw new Error(error.message)
+  return String(data)
+}
+
 /* ── 조약돌 (docs/supabase-migration-pebble-wallet.sql) ── */
 
 export interface PebbleStatus {
