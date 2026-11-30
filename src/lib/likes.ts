@@ -42,6 +42,8 @@ export interface PebbleEntry {
   /** 함께 보낸 한마디 (조약돌 도입 전에 보낸 관심이면 null) */
   message: string | null
   createdAt: string
+  /** 조약돌을 써서 보낸 건지 (조약돌 도입 전 관심이면 false — 거둬도 돌아오지 않습니다) */
+  usesPebble: boolean
   /** 서로 주고받아 매칭됐는지 */
   matched: boolean
 }
@@ -55,6 +57,33 @@ export interface PebbleBox {
   sent: PebbleEntry[]
   /** 나에게 조약돌을 보낸 상대 (최신순) */
   received: PebbleEntry[]
+}
+
+export type CancelLikeResult =
+  | 'cancelled'
+  | 'not-found'
+  | 'matched'
+  | 'wrong-password'
+  | 'no-db'
+
+// 보낸 조약돌 거두기. 조약돌이 돌아오지만 최대 개수를 넘지는 않습니다(DB가 맞춥니다).
+// 이미 매칭된 상대에게 보낸 조약돌은 거둘 수 없습니다 ('matched')
+// (docs/supabase-migration-pebble-cancel.sql)
+export async function cancelLike(
+  fromId: string,
+  password: string,
+  toId: string,
+): Promise<CancelLikeResult> {
+  if (!supabase) return 'no-db'
+
+  const { data, error } = await supabase.rpc('cancel_like', {
+    p_from_id: fromId,
+    p_password: password,
+    p_to_id: toId,
+  })
+
+  if (error) throw new Error(error.message)
+  return data as CancelLikeResult
 }
 
 // 관심 목록 — 남은 조약돌과 주고받은 조약돌을 한 번에 가져옵니다

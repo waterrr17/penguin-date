@@ -164,6 +164,7 @@ async function main() {
     ['set_profile_active', { p_id: ZERO, p_password: TEST_PW, p_active: true }],
     ['send_like', { p_from_id: ZERO, p_password: TEST_PW, p_to_id: ZERO, p_message: null }],
     ['fetch_pebble_box', { p_id: ZERO, p_password: TEST_PW }],
+    ['cancel_like', { p_from_id: ZERO, p_password: TEST_PW, p_to_id: ZERO }],
     ['set_profile_password', { p_id: ZERO, p_new: TEST_PW }],
     ['claim_pending_profile', {}],
     ['claim_profile', { p_id: ZERO, p_password: TEST_PW }],
