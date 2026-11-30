@@ -154,12 +154,16 @@ export async function fetchMatchmakers(): Promise<Matchmaker[] | null> {
 // 프로필 등록. DB 미설정 시 false 반환
 // pendingEmail: 매직링크를 눌러 계정이 연결될 때까지만 쓰는 임시 이메일
 // (anon 은 이 컬럼을 읽지 못합니다 — docs/supabase-migration-auth.sql 참고)
+// email-taken: 같은 이메일로 아직 연결 안 된 펭귄이 이미 있습니다
+// (profiles_pending_email_uniq 부분 unique 인덱스가 DB 에서 막아줍니다)
+export type InsertProfileResult = 'ok' | 'no-db' | 'email-taken'
+
 export async function insertProfile(
   profile: ProfileInput,
   password: string,
   pendingEmail: string,
-): Promise<boolean> {
-  if (!supabase) return false
+): Promise<InsertProfileResult> {
+  if (!supabase) return 'no-db'
 
   const { error } = await supabase.from('profiles').insert({
     password,
@@ -187,8 +191,14 @@ export async function insertProfile(
     penguin_look: profile.penguinLook,
   })
 
-  if (error) throw new Error(`프로필 등록 실패: ${error.message}`)
-  return true
+  if (error) {
+    // 23505 = unique 위반. 이메일 인덱스 때문이면 중복 등록입니다
+    if (error.code === '23505' && error.message.includes('pending_email')) {
+      return 'email-taken'
+    }
+    throw new Error(`프로필 등록 실패: ${error.message}`)
+  }
+  return 'ok'
 }
 
 // 비밀번호 검증 (RPC). DB 미설정 시 null 반환

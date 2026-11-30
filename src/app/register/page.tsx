@@ -27,8 +27,10 @@ import { EDIT_PASSWORD_KEY } from "@/lib/editAuth";
 import {
   PASSWORD_HINT,
   PASSWORD_PATTERN,
+  claimPendingProfile,
   signUpWithPassword,
 } from "@/lib/auth";
+import { useMyAccount } from "@/lib/useMyAccount";
 import { toast } from "@/components/common/Toast";
 import { lookFromSeed } from "@/config/penguinLook";
 import type { Matchmaker } from "@/types";
@@ -96,6 +98,9 @@ function RegisterForm() {
   const searchParams = useSearchParams();
   // 수정 모드: /register?edit=<프로필 id>
   const editId = searchParams?.get("edit") ?? null;
+  // 로그인 상태면 계정을 새로 만들지 않고 바로 연결합니다
+  const { loggedIn, email: accountEmail, ownedId } = useMyAccount();
+  const emailLocked = !editId && loggedIn && accountEmail != null;
   const [editPassword, setEditPassword] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [penguinLook, setPenguinLook] = useState<PenguinLook>(DEFAULT_LOOK);
@@ -263,12 +268,25 @@ function RegisterForm() {
       return;
     }
 
+    // 계정 하나에 펭귄 하나입니다 (profiles.user_id unique).
+    // 이미 연결된 펭귄이 있는데 또 등록하면 새 프로필이 계정에 붙지 못해
+    // 고아가 되므로, 등록 자체를 막고 내 펭귄으로 보냅니다
+    if (!editId && loggedIn && ownedId) {
+      toast("이미 등록한 펭귄이 있어요. 수정으로 바꿀 수 있어요 🐧", "error");
+      router.push(`/profile?id=${ownedId}`);
+      return;
+    }
+
     if (!editId && !PASSWORD_PATTERN.test(form.password)) {
       toast(`비밀번호는 ${PASSWORD_HINT}로 입력해 주세요 🐧`, "error");
       return;
     }
 
-    if (!editId && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+    if (
+      !editId &&
+      !emailLocked &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())
+    ) {
       toast("알림을 받을 이메일 주소를 확인해 주세요 🐧", "error");
       return;
     }
@@ -327,44 +345,88 @@ function RegisterForm() {
         return;
       }
 
-      const saved = await insertProfile(payload, form.password, form.email);
+      // ──────────────────────────────────────────────────────────
+      // 1) 계정을 먼저 확보합니다.
+      //    프로필보다 먼저 하는 이유: 중복 이메일이면 프로필을 만들지
+      //    않고 멈춰야 합니다. 거꾸로 하면 계정에 영원히 연결되지 않는
+      //    "고아 프로필"이 둘러보기에 남습니다
+      // ──────────────────────────────────────────────────────────
+      let accountReady = loggedIn;
 
-      if (!saved) {
-        toast("아직 DB가 연결되지 않았어요. 관리자에게 문의해 주세요 🐧", "error");
-        return;
-      }
+      if (!loggedIn) {
+        let result;
+        try {
+          result = await signUpWithPassword(form.email, form.password);
+        } catch (err) {
+          // 계정도 프로필도 만들어지지 않았습니다 — 그대로 다시 시도하면 됩니다
+          toast(
+            err instanceof Error ? err.message : "계정 만들기에 실패했어요 🐧",
+            "error",
+          );
+          return;
+        }
 
-      // 프로필은 이미 저장됐습니다. 계정을 못 만들어도 등록은 성공입니다
-      // (확인 메일을 안 눌러도 같은 6자리 비밀번호로 프로필을 관리할 수 있습니다)
-      try {
-        const result = await signUpWithPassword(form.email, form.password);
+        if (result === "no-db") {
+          toast("아직 DB가 연결되지 않았어요. 관리자에게 문의해 주세요 🐧", "error");
+          return;
+        }
         if (result === "already-exists") {
           toast(
-            "프로필은 등록됐어요! 이 이메일은 이미 계정이 있어서, 로그인 화면에서 바로 로그인해 주세요 🐧",
+            "이 이메일로 이미 등록했어요. 로그인해서 내 펭귄을 확인해 주세요 🐧",
+            "error",
           );
           router.push("/login");
           return;
         }
-        if (result === "logged-in") {
-          // 확인 메일 설정이 꺼진 프로젝트 — 바로 로그인된 상태입니다
-          toast("펭귄이 등록됐어요! 🎉");
-          router.push("/browse");
-          return;
-        }
-        if (result !== "sent") {
+        if (result === "rate-limited") {
           toast(
-            "프로필은 등록됐어요! 확인 메일은 잠시 후 로그인 화면에서 다시 받아주세요 🐧",
+            "확인 메일을 방금 보냈어요. 잠시 후 다시 시도해 주세요 🐧",
+            "error",
           );
-          router.push("/browse");
           return;
         }
-        router.push(`/register/sent?email=${encodeURIComponent(form.email.trim())}`);
-        return;
-      } catch {
-        toast("프로필은 등록됐어요! 확인 메일 발송은 실패했어요 🐧");
-        router.push("/browse");
+        accountReady = result === "logged-in";
+      }
+
+      // ──────────────────────────────────────────────────────────
+      // 2) 프로필 저장. 여기서 실패해도 "펭귄 없는 계정"만 남아
+      //    로그인 후 다시 등록할 수 있습니다 (고아 프로필과 달리 해롭지 않습니다)
+      // ──────────────────────────────────────────────────────────
+      // 연결은 계정 이메일 기준(claim_pending_profile)이라, 로그인 상태에서는
+      // 입력값이 아니라 계정 이메일을 저장해야 연결이 됩니다
+      const pendingEmail = emailLocked ? accountEmail! : form.email;
+      const saved = await insertProfile(payload, form.password, pendingEmail);
+
+      if (saved === "no-db") {
+        toast("아직 DB가 연결되지 않았어요. 관리자에게 문의해 주세요 🐧", "error");
         return;
       }
+      if (saved === "email-taken") {
+        toast(
+          "이 이메일로 등록 대기 중인 펭귄이 있어요. 메일의 링크를 눌러 연결해 주세요 🐧",
+          "error",
+        );
+        router.push("/login");
+        return;
+      }
+
+      // ──────────────────────────────────────────────────────────
+      // 3) 안내. 이미 로그인한 상태면 방금 만든 펭귄을 바로 연결합니다
+      // ──────────────────────────────────────────────────────────
+      if (accountReady) {
+        let myId: string | null = null;
+        try {
+          myId = await claimPendingProfile();
+        } catch {
+          // 연결에 실패해도 프로필은 저장됐습니다. 다음 로그인 때 연결됩니다
+        }
+        toast("펭귄이 등록됐어요! 🎉");
+        router.push(myId ? `/profile?id=${myId}` : "/browse");
+        return;
+      }
+
+      router.push(`/register/sent?email=${encodeURIComponent(form.email.trim())}`);
+      return;
     } catch (err) {
       toast(
         err instanceof Error
@@ -770,21 +832,29 @@ function RegisterForm() {
                     inputMode="email"
                     autoComplete="email"
                     placeholder="me@example.com"
-                    value={form.email}
+                    value={emailLocked ? accountEmail! : form.email}
                     onChange={(e) => set("email", e.target.value)}
-                    className={inputCls}
+                    readOnly={emailLocked}
+                    className={`${inputCls} ${
+                      emailLocked ? "text-slate-400 cursor-not-allowed" : ""
+                    }`}
                   />
                 </Row>
               </div>
               <p className="text-[11px] text-slate-400 px-1 leading-relaxed">
-                관심을 받거나 매칭이 되면 메일로 알려드려요. 등록하면 확인
-                메일을 보내드립니다 🐧
-                <br />
-                링크를 한 번 누르면, 다음부터는{' '}
-                <b className="font-semibold text-slate-500">
-                  이 이메일 + 위 비밀번호
-                </b>
-                로 바로 로그인할 수 있어요
+                {emailLocked
+                  ? "로그인한 계정의 이메일로 등록돼요. 저장하면 바로 내 펭귄이 됩니다 🐧"
+                  : "관심을 받거나 매칭이 되면 메일로 알려드려요. 등록하면 확인 메일을 보내드립니다 🐧"}
+                {!emailLocked && (
+                  <>
+                    <br />
+                    링크를 한 번 누르면, 다음부터는{' '}
+                    <b className="font-semibold text-slate-500">
+                      이 이메일 + 위 비밀번호
+                    </b>
+                    로 바로 로그인할 수 있어요
+                  </>
+                )}
               </p>
             </Section>
           </>
