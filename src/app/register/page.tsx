@@ -33,6 +33,13 @@ import {
 import { useMyAccount } from "@/lib/useMyAccount";
 import { toast } from "@/components/common/Toast";
 import { lookFromSeed } from "@/config/penguinLook";
+import {
+  APPEARANCE_OPTIONS,
+  CUSTOM_APPEARANCE,
+  joinAppearance,
+  parseAppearance,
+  splitAppearance,
+} from "@/lib/appearance";
 import type { Matchmaker } from "@/types";
 
 const RELATIONSHIP_OPTIONS = [
@@ -45,17 +52,6 @@ const RELATIONSHIP_OPTIONS = [
 const DRINKING_OPTIONS = ["좋아해요", "보통이에요", "싫어해요"];
 const SMOKING_OPTIONS = ["흡연자", "비흡연자"];
 const RELIGION_OPTIONS = ["개신교", "가톨릭", "불교", "그 외 종교", "무교"];
-const APPEARANCE_OPTIONS = [
-  "두부상",
-  "아랍상",
-  "고양이상",
-  "강아지상",
-  "토끼상",
-  "곰상",
-  "공룡상",
-  "직접 입력",
-];
-
 type Gender = "male" | "female" | "";
 
 interface FormState {
@@ -76,7 +72,7 @@ interface FormState {
   idealBirthYearMax: string;
   idealHeightMin: string;
   idealHeightMax: string;
-  idealAppearance: string;
+  idealAppearance: string; // 고른 칩들을 쉼표로 이은 값 (APPEARANCE_OPTIONS 중에서)
   idealAppearanceCustom: string;
   idealMustHave: string;
   bio: string;
@@ -170,9 +166,8 @@ function RegisterForm() {
         setSelectedAdj(adj);
         setSelectedNoun(noun);
         setPenguinLook(p.penguinLook ?? lookFromSeed(p.id));
-        // '직접 입력'으로 저장된 외모 값이면 커스텀 필드에 채웁니다
-        const isPresetAppearance =
-          !p.idealAppearance || APPEARANCE_OPTIONS.includes(p.idealAppearance);
+        // 목록에 없는 외모 값은 '직접 입력' 칸에 채웁니다
+        const appearance = parseAppearance(p.idealAppearance);
         setForm({
           name: p.name,
           birthYear: String(p.birthYear),
@@ -195,8 +190,8 @@ function RegisterForm() {
             p.idealHeightMin != null ? String(p.idealHeightMin) : "",
           idealHeightMax:
             p.idealHeightMax != null ? String(p.idealHeightMax) : "",
-          idealAppearance: isPresetAppearance ? p.idealAppearance : "직접 입력",
-          idealAppearanceCustom: isPresetAppearance ? "" : p.idealAppearance,
+          idealAppearance: appearance.selected.join(","),
+          idealAppearanceCustom: appearance.custom,
           idealMustHave: p.idealMustHave,
           bio: p.bio,
           password: "",
@@ -317,10 +312,10 @@ function RegisterForm() {
         idealHeightMax: form.idealHeightMax
           ? Number(form.idealHeightMax)
           : null,
-        idealAppearance:
-          form.idealAppearance === "직접 입력"
-            ? form.idealAppearanceCustom.trim()
-            : form.idealAppearance,
+        idealAppearance: joinAppearance(
+          splitAppearance(form.idealAppearance),
+          form.idealAppearanceCustom,
+        ),
         idealMustHave: form.idealMustHave.trim(),
         matchmakerId: form.matchmakerId || null,
         relationship: form.relationship,
@@ -747,48 +742,58 @@ function RegisterForm() {
               </div>
             </Row>
 
-            <Row label="외모">
-              <div className="flex flex-col gap-2">
-                <select
-                  value={form.idealAppearance}
-                  onChange={(e) => set("idealAppearance", e.target.value)}
-                  className={`${inputCls} appearance-none`}
-                >
-                  <option value="">선택</option>
-                  {APPEARANCE_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
+            {/* 칩이 많아서 옆 라벨 대신 위에 라벨을 두고 가로를 넓게 씁니다 */}
+            <StackRow label="외모" hint="여러 개 고를 수 있어요">
+              <div className="flex flex-wrap gap-2">
+                {APPEARANCE_OPTIONS.map((opt) => {
+                  const on = splitAppearance(form.idealAppearance).includes(opt);
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() =>
+                        // 빠르게 여러 번 눌러도 빠지지 않게 직전 상태 기준으로 바꿉니다
+                        setForm((prev) => {
+                          const current = splitAppearance(prev.idealAppearance);
+                          const next = current.includes(opt)
+                            ? current.filter((v) => v !== opt)
+                            : [...current, opt];
+                          return { ...prev, idealAppearance: next.join(",") };
+                        })
+                      }
+                      className={`min-h-[36px] px-3.5 rounded-full border text-[13px] whitespace-nowrap active:scale-[0.97] transition-all duration-150 ${
+                        on
+                          ? "bg-peri-100 border-peri-300 text-peri-600 font-semibold"
+                          : "bg-white border-slate-200 text-slate-500 hover:border-peri-200 hover:bg-peri-50"
+                      }`}
+                    >
+                      {on && <span className="mr-1">✓</span>}
                       {opt}
-                    </option>
-                  ))}
-                </select>
-                {form.idealAppearance === "직접 입력" && (
-                  <input
-                    type="text"
-                    placeholder="원하는 상을 적어주세요"
-                    value={form.idealAppearanceCustom}
-                    onChange={(e) =>
-                      set("idealAppearanceCustom", e.target.value)
-                    }
-                    className={inputCls}
-                  />
-                )}
+                    </button>
+                  );
+                })}
               </div>
-            </Row>
-
-            <div className="flex items-center gap-3 px-4 py-3">
-              <span className="text-xs text-slate-400 shrink-0 leading-relaxed">
-                포기할 수 없는
-                <br />한 가지
-              </span>
-              <div className="flex-1 min-w-0">
+              {splitAppearance(form.idealAppearance).includes(CUSTOM_APPEARANCE) && (
                 <input
                   type="text"
-                  value={form.idealMustHave}
-                  onChange={(e) => set("idealMustHave", e.target.value)}
-                  className={inputCls}
+                  placeholder="원하는 상을 적어주세요 (예: 여우상)"
+                  value={form.idealAppearanceCustom}
+                  onChange={(e) => set("idealAppearanceCustom", e.target.value)}
+                  className={stackInputCls}
                 />
-              </div>
-            </div>
+              )}
+            </StackRow>
+
+            <StackRow label="포기할 수 없는 한 가지">
+              <input
+                type="text"
+                placeholder="예: 대화가 잘 통하는 사람"
+                value={form.idealMustHave}
+                onChange={(e) => set("idealMustHave", e.target.value)}
+                className={stackInputCls}
+              />
+            </StackRow>
           </div>
         </Section>
 
@@ -922,6 +927,30 @@ function Row({
     </div>
   );
 }
+
+// 라벨을 위에 두는 줄 — 칩처럼 가로 폭이 필요한 입력에 씁니다
+function StackRow({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="px-4 py-3.5 flex flex-col gap-2.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-xs text-slate-400">{label}</span>
+        {hint && <span className="text-[11px] text-slate-300">{hint}</span>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const stackInputCls =
+  "w-full bg-peri-50 rounded-xl px-3.5 py-2.5 text-sm text-slate-700 placeholder-slate-300 focus:outline-none focus:ring-2 focus:ring-peri-200";
 
 const inputCls =
   "w-full text-sm text-slate-700 placeholder-slate-300 bg-transparent focus:outline-none";

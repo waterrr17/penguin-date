@@ -24,7 +24,7 @@ export interface Profile {
   idealBirthYearMax: number | null;
   idealHeightMin: number | null;
   idealHeightMax: number | null;
-  idealAppearance: string; // 두부상 | 아랍상 | 고양이상 | 강아지상 | 토끼상 | 곰상 | 공룡상 | 직접 입력값
+  idealAppearance: string; // 여러 개면 쉼표로 이어 저장 (예: "강아지상, 곰상"). src/lib/appearance.ts
   idealMustHave: string; // 포기할 수 없는 한 가지
   matchmakerId: string | null;
   matchmakerName: string; // matchmakers 테이블 조인 결과
