@@ -147,7 +147,7 @@ export default function BrowsePage() {
       }}
     >
       {/* 상단 헤더 */}
-      <header className="shrink-0 z-30 bg-white/75 backdrop-blur-md border-b border-peri-100 flex items-center gap-3 px-4 h-14">
+      <header className="relative shrink-0 z-30 bg-white/75 backdrop-blur-md border-b border-peri-100 flex items-center gap-3 px-4 h-14">
         <Link
           href="/"
           className="w-8 h-8 flex items-center justify-center rounded-full bg-peri-50 text-peri-500 hover:bg-peri-100 transition-colors text-lg"

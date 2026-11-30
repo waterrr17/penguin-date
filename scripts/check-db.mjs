@@ -158,6 +158,8 @@ async function main() {
     ['fetch_likes_sent', { p_id: ZERO, p_password: TEST_PW }],
     ['fetch_likes_received', { p_id: ZERO, p_password: TEST_PW }],
     ['fetch_my_matches', { p_id: ZERO, p_password: TEST_PW }],
+    // submit_bug_report 는 부르면 실제 행이 생기므로 관리자 조회로 마이그레이션 여부만 봅니다
+    ['admin_list_bug_reports', { p_password: TEST_PW }],
   ]
   for (const [name, body] of RPCS) {
     const res = await rpc(name, body)
@@ -188,6 +190,14 @@ async function main() {
     const res = await rest(`profiles?select=${col}&limit=1`)
     r.check(
       `${col} 가 anon 에 노출되지 않음`,
+      !res.ok,
+      res.ok ? '⚠️ 읽힙니다!' : `거부됨 (HTTP ${res.status})`,
+    )
+  }
+  {
+    const res = await rest('bug_reports?select=id&limit=1')
+    r.check(
+      'bug_reports 가 anon 에 노출되지 않음',
       !res.ok,
       res.ok ? '⚠️ 읽힙니다!' : `거부됨 (HTTP ${res.status})`,
     )

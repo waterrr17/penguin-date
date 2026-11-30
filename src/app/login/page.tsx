@@ -100,6 +100,7 @@ export default function LoginPage() {
       toast(
         err instanceof Error ? err.message : '로그인 중 문제가 생겼어요',
         'error',
+        { report: true },
       )
     } finally {
       setSending(false)

@@ -36,9 +36,10 @@ export default function LikeButton({
   const { ownedId } = useMyAccount()
 
   // 비밀번호 모달이 열려 있을 때는 그 안에, 아니면 토스트로 알려줍니다
-  const fail = (message: string) => {
+  // report: 예상 못 한 에러라 토스트에 "신고하기" 버튼을 붙입니다
+  const fail = (message: string, report = false) => {
     if (askPassword) setError(message)
-    else toast(message, 'error')
+    else toast(message, 'error', { report })
   }
 
   const submit = async (pw: string) => {
@@ -66,7 +67,7 @@ export default function LikeButton({
       setPassword('')
       onResult(result)
     } catch (err) {
-      fail(err instanceof Error ? err.message : '처리 중 문제가 생겼어요')
+      fail(err instanceof Error ? err.message : '처리 중 문제가 생겼어요', true)
     } finally {
       setSending(false)
     }

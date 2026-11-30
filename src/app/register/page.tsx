@@ -362,6 +362,7 @@ function RegisterForm() {
           toast(
             err instanceof Error ? err.message : "계정 만들기에 실패했어요 🐧",
             "error",
+            { report: true },
           );
           return;
         }
@@ -433,6 +434,7 @@ function RegisterForm() {
           ? err.message
           : "등록 중 문제가 생겼어요. 다시 시도해 주세요.",
         "error",
+        { report: true },
       );
     } finally {
       setSubmitting(false);

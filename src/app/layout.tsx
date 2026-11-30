@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { Do_Hyeon, Noto_Sans_KR } from 'next/font/google'
 import ToastHost from '@/components/common/Toast'
 import ConfirmHost from '@/components/common/ConfirmDialog'
+import BugReportHost from '@/components/common/BugReportDialog'
 import '../styles/globals.css'
 
 // 본문 폰트
@@ -63,6 +64,7 @@ export default function RootLayout({
     <html lang="ko" className={`${notoSansKr.variable} ${doHyeon.variable}`}>
       <body className="font-sans">
         {children}
+        <BugReportHost />
         <ToastHost />
         <ConfirmHost />
       </body>

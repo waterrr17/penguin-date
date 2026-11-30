@@ -20,9 +20,14 @@ import {
   type MatchmakerStat,
   type MatchSide,
 } from '@/lib/admin'
+import {
+  fetchBugReports,
+  setBugReportResolved,
+  type BugReport,
+} from '@/lib/bugReports'
 import type { Profile } from '@/types'
 
-type Tab = 'matchmakers' | 'profiles' | 'matches'
+type Tab = 'matchmakers' | 'profiles' | 'matches' | 'bugs'
 
 export default function AdminPage() {
   const [password, setPassword] = useState<string | null>(null)
@@ -156,11 +161,15 @@ function AdminPanel({ password }: { password: string }) {
         <TabButton active={tab === 'matches'} onClick={() => setTab('matches')}>
           매칭 현황
         </TabButton>
+        <TabButton active={tab === 'bugs'} onClick={() => setTab('bugs')}>
+          버그 신고
+        </TabButton>
       </div>
 
       {tab === 'matchmakers' && <MatchmakerSection password={password} />}
       {tab === 'profiles' && <ProfileSection password={password} />}
       {tab === 'matches' && <MatchSection password={password} />}
+      {tab === 'bugs' && <BugReportSection password={password} />}
     </div>
   )
 }
@@ -178,7 +187,7 @@ function TabButton({
     <button
       type="button"
       onClick={onClick}
-      className={`flex-1 min-h-[40px] rounded-full text-sm font-medium transition-all duration-150 ${
+      className={`flex-1 min-w-0 min-h-[40px] px-1 rounded-full text-[13px] font-medium whitespace-nowrap transition-all duration-150 ${
         active
           ? 'bg-slate-700 text-white shadow-sm'
           : 'bg-white text-slate-500 border border-peri-100 hover:bg-peri-50'
@@ -586,6 +595,141 @@ function MatchSideCard({ side }: { side: MatchSide }) {
       <p className="text-[10px] text-slate-400 truncate w-full">
         {side.matchmakerName ? `주선자: ${side.matchmakerName}` : '주선자 없음'}
       </p>
+    </div>
+  )
+}
+
+/* ── 버그 신고 ── */
+
+const formatDateTime = (iso: string) =>
+  new Date(iso).toLocaleString('ko-KR', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+
+function BugReportSection({ password }: { password: string }) {
+  const [list, setList] = useState<BugReport[] | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      setError(null)
+      setList((await fetchBugReports(password)) ?? [])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '불러오지 못했어요')
+    }
+  }, [password])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const toggle = async (report: BugReport) => {
+    if (busy) return
+    setBusy(report.id)
+    setError(null)
+    try {
+      await setBugReportResolved(password, report.id, !report.resolved)
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '처리 중 문제가 생겼어요')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  if (list === null && !error) {
+    return <p className="text-sm text-slate-500 text-center py-8">불러오는 중...</p>
+  }
+
+  const openCount = list?.filter((r) => !r.resolved).length ?? 0
+
+  return (
+    <div className="flex flex-col gap-3">
+      {list && (
+        <p className="text-xs text-slate-500">
+          전체 {list.length}건 · 처리 전 {openCount}건
+        </p>
+      )}
+
+      {error && (
+        <p className="text-xs text-rose-500 bg-rose-50 border border-rose-100 rounded-xl px-3 py-2">
+          {error}
+        </p>
+      )}
+
+      {list && list.length === 0 ? (
+        <p className="text-sm text-slate-500 text-center py-8">
+          아직 들어온 신고가 없어요 🎉
+        </p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {list?.map((r) => (
+            <div
+              key={r.id}
+              className={`rounded-2xl border p-3 flex flex-col gap-2 ${
+                r.resolved
+                  ? 'bg-slate-100 border-slate-200'
+                  : 'bg-white border-peri-100'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                <span>{formatDateTime(r.createdAt)}</span>
+                <span>·</span>
+                <span className="truncate">
+                  {r.profileName ?? (r.loggedIn ? '로그인 사용자' : '비로그인')}
+                </span>
+                {r.resolved && (
+                  <span className="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 bg-slate-200 text-slate-500">
+                    처리 완료
+                  </span>
+                )}
+              </div>
+
+              <p
+                className={`text-sm whitespace-pre-line break-words ${
+                  r.resolved ? 'text-slate-500' : 'text-slate-700'
+                }`}
+              >
+                {r.message}
+              </p>
+
+              {r.errorMessage && (
+                <p className="text-xs text-rose-500 bg-rose-50 border border-rose-100 rounded-xl px-3 py-2 break-words">
+                  {r.errorMessage}
+                </p>
+              )}
+
+              {r.pagePath && (
+                <p className="text-[11px] text-slate-400 break-all">화면: {r.pagePath}</p>
+              )}
+              {r.userAgent && (
+                <p className="text-[10px] text-slate-300 break-all">{r.userAgent}</p>
+              )}
+
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => toggle(r)}
+                className={`min-h-[36px] rounded-xl text-xs font-semibold transition-colors disabled:opacity-60 ${
+                  r.resolved
+                    ? 'bg-white hover:bg-peri-50 text-slate-500 border border-slate-200'
+                    : 'bg-peri-50 hover:bg-peri-100 text-peri-600'
+                }`}
+              >
+                {busy === r.id
+                  ? '처리 중...'
+                  : r.resolved
+                    ? '처리 전으로 되돌리기'
+                    : '처리 완료로 표시'}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

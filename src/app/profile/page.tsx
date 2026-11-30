@@ -285,7 +285,7 @@ function ProfileDetail() {
       closeModal()
       toast(nextActive ? '프로필을 다시 활성화했어요 🎉' : '프로필을 비활성화했어요 💤')
     } catch (err) {
-      toast(err instanceof Error ? err.message : '처리 중 문제가 생겼어요. 다시 시도해 주세요.', 'error')
+      toast(err instanceof Error ? err.message : '처리 중 문제가 생겼어요. 다시 시도해 주세요.', 'error', { report: true })
     } finally {
       setProcessing(false)
     }
@@ -338,7 +338,7 @@ function ProfileDetail() {
       setNewPw2('')
       toast('비밀번호를 정했어요! 이메일과 이 비밀번호로 로그인하면 돼요 🎉')
     } catch (err) {
-      toast(err instanceof Error ? err.message : '저장 중 문제가 생겼어요', 'error')
+      toast(err instanceof Error ? err.message : '저장 중 문제가 생겼어요', 'error', { report: true })
     } finally {
       setSavingPw(false)
     }
@@ -384,7 +384,7 @@ function ProfileDetail() {
         const fresh = await fetchProfileById(profile.id)
         if (fresh) setProfile(fresh)
       } catch (err) {
-        toast(err instanceof Error ? err.message : '연결 중 문제가 생겼어요', 'error')
+        toast(err instanceof Error ? err.message : '연결 중 문제가 생겼어요', 'error', { report: true })
       } finally {
         setClaiming(false)
       }
@@ -403,7 +403,7 @@ function ProfileDetail() {
         return
       }
     } catch (err) {
-      toast(err instanceof Error ? err.message : '확인 중 문제가 생겼어요', 'error')
+      toast(err instanceof Error ? err.message : '확인 중 문제가 생겼어요', 'error', { report: true })
       return
     } finally {
       setProcessing(false)
