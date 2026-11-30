@@ -2,11 +2,18 @@
 // 펭귄팅 DB 검증 — 마이그레이션이 실제로 적용됐는지, 보안 설정이 새지 않는지
 // Supabase 에 직접 물어서 확인합니다.
 //
-//   npm run check-db
+//   npm run check-db            기본 — 흔적을 남기지 않습니다
+//   npm run check-db -- --lock  5회 잠금 테스트까지 (아래 주의 참고)
 //
 // 공개 anon 키만 씁니다 (친구들 브라우저와 똑같은 권한).
 // 쓰기 검증은 일회용 프로필로 하고 끝나면 지웁니다.
-// 검증용 프로필은 is_active: false 로 만들어, 정리가 늦어도 둘러보기에 보이지 않습니다.
+//
+// ⚠️ 5회 잠금 테스트는 기본에서 빠져 있습니다.
+//    잠금이 걸린 프로필은 10분간 삭제가 거부되고(그게 그 기능입니다),
+//    비활성 프로필도 둘러보기에서 "쉬는 중"으로 **그대로 보입니다**.
+//    즉 배포 전마다 돌리면 친구들 화면에 10분씩 검증용 펭귄이 뜹니다.
+//    비밀번호·잠금 관련 SQL 을 고쳤을 때만 --lock 으로 돌리고,
+//    그때는 10분을 기다리거나 /admin 에서 지워주세요.
 import { createReport, loadEnv } from './lib/report.mjs'
 
 const env = { ...loadEnv(), ...process.env }
@@ -31,6 +38,8 @@ const rpc = (name, body = {}) =>
   rest(`rpc/${name}`, { method: 'POST', body: JSON.stringify(body) })
 
 const asBool = async (res) => (res.ok ? (await res.json()) === true : false)
+
+const WITH_LOCK_TEST = process.argv.includes('--lock')
 
 const r = createReport('DB 검증')
 const ZERO = '00000000-0000-0000-0000-000000000000'
@@ -66,7 +75,9 @@ async function createTestProfile({ password, pendingEmail } = {}) {
       relationship: '지인',
       bio: '자동 검증용 임시 프로필',
       penguin_look: {},
-      is_active: false, // 정리가 늦어도 둘러보기에 보이지 않게
+      // 비활성으로 둬도 둘러보기에서 "쉬는 중"으로 보입니다 (숨겨지지 않습니다).
+      // 그래도 관심 보내기 대상에서는 빠지므로 비활성으로 만듭니다
+      is_active: false,
       password: password ?? TEST_PW,
       ...(pendingEmail ? { pending_email: pendingEmail } : {}),
     }),
@@ -216,18 +227,28 @@ async function main() {
     )
   }
 
-  // ── 4) 비밀번호 검증과 5회 잠금 ──
-  r.section('비밀번호 · 5회 잠금')
+  // ── 4) 비밀번호 검증 ──
+  r.section('비밀번호')
   {
     const p = await createTestProfile()
-    if (!r.check('검증용 프로필 생성', p.ok, p.ok ? p.name : `HTTP ${p.status} ${p.body?.slice(0, 100)}`)) {
-      // 생성 실패면 이 구간은 더 볼 수 없습니다
-    } else {
+    if (r.check('검증용 프로필 생성', p.ok, p.ok ? p.name : `HTTP ${p.status} ${p.body?.slice(0, 100)}`)) {
       r.check('맞는 비밀번호 통과',
         await asBool(await rpc('verify_profile_password', { p_id: p.id, p_password: TEST_PW })))
+      // 실패 1회만 — 5회를 넘기면 잠금이 걸려 이 프로필을 못 지웁니다
       r.check('틀린 비밀번호 거부',
         !(await asBool(await rpc('verify_profile_password', { p_id: p.id, p_password: '000001' }))))
+      r.check('1회 실패로는 잠기지 않음',
+        Number(await (await rpc('password_lock_seconds', { p_id: p.id })).json()) === 0)
+    }
+  }
 
+  // ── 4-b) 5회 잠금 (--lock 일 때만) ──
+  // 잠긴 프로필은 10분간 못 지우고, 그동안 둘러보기에 "쉬는 중"으로 보입니다.
+  // 그래서 기본 실행에서는 건너뜁니다
+  if (WITH_LOCK_TEST) {
+    r.section('5회 잠금 (--lock)')
+    const p = await createTestProfile()
+    if (r.check('검증용 프로필 생성', p.ok, p.ok ? p.name : `HTTP ${p.status}`)) {
       for (let i = 0; i < 5; i++) {
         await rpc('verify_profile_password', { p_id: p.id, p_password: '000001' })
       }
@@ -235,7 +256,13 @@ async function main() {
       r.check('5회 실패 시 잠금', secs > 0, `${secs}초 남음`)
       r.check('잠금 중에는 맞는 비밀번호도 거부',
         !(await asBool(await rpc('verify_profile_password', { p_id: p.id, p_password: TEST_PW }))))
+      r.note(`${p.name} — 10분간 지울 수 없습니다. 둘러보기에 "쉬는 중"으로 보이니`)
+      r.note('  급하면 /admin 에서 지우고, 아니면 10분 뒤 npm run check-db 를 한 번 더 돌리세요')
     }
+  } else {
+    r.section('5회 잠금')
+    r.note('건너뜀 — 잠긴 프로필이 10분간 지워지지 않고 둘러보기에 보입니다')
+    r.note('  비밀번호·잠금 SQL 을 고쳤다면: npm run check-db -- --lock')
   }
 
   // ── 5) 기존 4자리 → 00 + 4자리 호환 및 자동 승격 ──
