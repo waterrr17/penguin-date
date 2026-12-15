@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import PenguinAvatar from '@/components/PenguinAvatar'
+import PixelIgloo from '@/components/PixelIgloo'
 import ProfileBubble from '@/components/ProfileBubble'
 import { profileLook } from '@/lib/profileLook'
 import { compatibility } from '@/lib/matching'
@@ -15,7 +16,9 @@ const BUBBLE_W = 220
 const SPEED_MIN = 8 // px/초
 const SPEED_MAX = 20
 const MIN_GAP = 64 // 펭귄끼리 이 거리보다 가까워지지 않습니다
-const SLEEP_COLS = 3 // 쉬는 중인 펭귄을 왼쪽 아래 구석에 몇 마리씩 눕힐지
+const SLEEP_COLS = 3 // 이글루 안에서 쉬는 펭귄을 몇 마리씩 눕힐지
+const IGLOO_W = 106
+const IGLOO_H = 92
 
 interface Motion {
   x: number
@@ -23,18 +26,24 @@ interface Motion {
   vx: number
   vy: number
   t: number
-  /** 쉬는 중이면 돌아다니지 않고 구석에 자리를 잡습니다 */
+  /** 쉬는 중이면 돌아다니지 않고 이글루 안에 자리를 잡습니다 */
   sleeping: boolean
-  /** 구석에서의 자리 번호 */
+  /** 이글루 안에서의 자리 번호 */
   slot: number
 }
 
-// 쉬는 중인 펭귄의 구석(왼쪽 아래) 자리
-// 화면 크기가 바뀌어도 계속 구석에 있도록 매 프레임 다시 계산합니다
-const sleepSpot = (slot: number, maxY: number) => ({
-  x: 8 + (slot % SLEEP_COLS) * (PENGUIN + 6),
-  y: Math.max(0, maxY - 10 - Math.floor(slot / SLEEP_COLS) * (CELL_H + 2)),
-})
+// 쉬는 중인 펭귄의 이글루 안 자리
+const sleepSpot = (slot: number, maxX: number, maxY: number) => {
+  const fieldWidth = maxX + PENGUIN
+  const cols = Math.max(
+    1,
+    Math.min(SLEEP_COLS, Math.floor((fieldWidth - 24) / (PENGUIN + 14))),
+  )
+  return {
+    x: 16 + (slot % cols) * (PENGUIN + 14),
+    y: Math.min(maxY, 64 + Math.floor(slot / cols) * (CELL_H + 12)),
+  }
+}
 
 export default function PenguinField({
   profiles,
@@ -62,6 +71,11 @@ export default function PenguinField({
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
   // 한마디 길이에 따라 높이가 달라져서 붙는 순간 실제 높이를 잽니다
   const [bubbleH, setBubbleH] = useState(0)
+  const [insideIgloo, setInsideIgloo] = useState(false)
+
+  const activeProfiles = profiles.filter((profile) => profile.isActive)
+  const inactiveProfiles = profiles.filter((profile) => !profile.isActive)
+  const visibleProfiles = insideIgloo ? inactiveProfiles : activeProfiles
 
   useEffect(() => {
     selectedRef.current = selectedId
@@ -92,6 +106,18 @@ export default function PenguinField({
     if (selectedId && !ids.has(selectedId)) setSelectedId(null)
   }, [profiles, selectedId])
 
+  // 필터 변경 등으로 쉬는 펭귄이 없어지면 바깥으로 돌아옵니다
+  useEffect(() => {
+    if (insideIgloo && inactiveProfiles.length === 0) setInsideIgloo(false)
+  }, [insideIgloo, inactiveProfiles.length])
+
+  const changeRoom = (nextInside: boolean) => {
+    setSelectedId(null)
+    setAnchor(null)
+    setBubbleH(0)
+    setInsideIgloo(nextInside)
+  }
+
   // 펭귄이 화면에 붙는 순간 위치를 정해 바로 그려줍니다 (좌상단에서 튀는 것 방지)
   const registerNode = useCallback(
     (id: string, sleeping: boolean, slot: number) =>
@@ -109,7 +135,7 @@ export default function PenguinField({
           const maxY = Math.max(0, (box?.height ?? 0) - CELL_H)
 
           if (sleeping) {
-            const spot = sleepSpot(slot, maxY)
+            const spot = sleepSpot(slot, maxX, maxY)
             motion = { ...spot, vx: 0, vy: 0, t: Math.random() * 10, sleeping, slot }
           } else {
             // 처음부터 겹쳐 나오지 않도록 빈자리를 몇 번 찾아봅니다
@@ -170,8 +196,8 @@ export default function PenguinField({
         const m = motions.current.get(id)
         if (!m) continue
         if (m.sleeping) {
-          // 화면 크기가 바뀌어도 계속 구석에 있도록 매 프레임 자리를 잡아줍니다
-          const spot = sleepSpot(m.slot, maxY)
+          // 화면 크기가 바뀌어도 이글루 안에 가지런히 있도록 자리를 다시 잡습니다
+          const spot = sleepSpot(m.slot, maxX, maxY)
           m.x = spot.x
           m.y = spot.y
           m.t += dt
@@ -262,6 +288,23 @@ export default function PenguinField({
           m.y = maxY
           m.vy = -Math.abs(m.vy)
         }
+
+        // 바깥에서는 왼쪽 아래 이글루를 피해 돌아다닙니다
+        if (!insideIgloo) {
+          const iglooTop = size.h - IGLOO_H
+          const overlapsIgloo = m.x < IGLOO_W && m.y + CELL_H > iglooTop
+          if (overlapsIgloo) {
+            const pushRight = IGLOO_W - m.x
+            const pushUp = m.y + CELL_H - iglooTop
+            if (pushRight < pushUp) {
+              m.x = Math.min(maxX, IGLOO_W)
+              m.vx = Math.abs(m.vx)
+            } else {
+              m.y = Math.max(0, iglooTop - CELL_H)
+              m.vy = -Math.abs(m.vy)
+            }
+          }
+        }
       }
 
       // 4) 화면에 반영
@@ -278,7 +321,7 @@ export default function PenguinField({
 
     frame = requestAnimationFrame(step)
     return () => cancelAnimationFrame(frame)
-  }, [size])
+  }, [insideIgloo, size])
 
   const select = (id: string) => {
     const m = motions.current.get(id)
@@ -286,11 +329,11 @@ export default function PenguinField({
     setSelectedId(id)
   }
 
-  const selected = profiles.find((p) => p.id === selectedId) ?? null
+  const selected = visibleProfiles.find((p) => p.id === selectedId) ?? null
 
-  // 쉬는 중인 펭귄에게 구석 자리 번호를 붙여줍니다
+  // 이글루 안의 쉬는 펭귄에게 자리 번호를 붙여줍니다
   let sleepCount = 0
-  const withSlot = profiles.map((profile) => ({
+  const withSlot = visibleProfiles.map((profile) => ({
     profile,
     slot: profile.isActive ? -1 : sleepCount++,
   }))
@@ -330,12 +373,40 @@ export default function PenguinField({
   })()
 
   return (
-    <div ref={fieldRef} className="relative flex-1 overflow-hidden">
-      {profiles.length === 0 ? (
+    <div
+      ref={fieldRef}
+      className={`relative flex-1 overflow-hidden transition-colors duration-300 ${
+        insideIgloo ? 'igloo-interior' : ''
+      }`}
+    >
+      {insideIgloo && (
+        <>
+          <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-3 px-4 pt-3 pointer-events-none">
+            <p className="rounded-full border border-white/20 bg-slate-800/35 px-3 py-1.5 text-xs font-semibold text-white shadow-sm backdrop-blur-sm">
+              이글루 안 · {inactiveProfiles.length}마리가 쉬는 중이에요
+            </p>
+            <button
+              type="button"
+              onClick={() => changeRoom(false)}
+              className="pointer-events-auto min-h-[36px] shrink-0 rounded-full border border-white/30 bg-white/90 px-3.5 text-sm font-semibold text-slate-700 shadow-sm transition-transform active:scale-95"
+              aria-label="이글루 밖으로 나가기"
+            >
+              밖으로 나가기
+            </button>
+          </div>
+          <div className="igloo-floor absolute inset-x-0 bottom-0 h-20 pointer-events-none" />
+        </>
+      )}
+
+      {visibleProfiles.length === 0 ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-8 text-center">
-          <span className="text-5xl">🐧</span>
+          <span className="text-5xl">{insideIgloo ? '🧊' : '🐧'}</span>
           <p className="text-sm text-slate-500 leading-relaxed">
-            조건에 맞는 펭귄이 아직 없어요
+            {insideIgloo
+              ? '이글루에서 쉬고 있는 펭귄이 없어요'
+              : inactiveProfiles.length > 0
+                ? '밖에 있는 펭귄은 없어요. 이글루를 열어보세요'
+                : '조건에 맞는 펭귄이 아직 없어요'}
           </p>
         </div>
       ) : (
@@ -401,6 +472,25 @@ export default function PenguinField({
             </button>
           )
         })
+      )}
+
+      {!insideIgloo && inactiveProfiles.length > 0 && (
+        <button
+          type="button"
+          onClick={() => changeRoom(true)}
+          className="group absolute bottom-1 left-1 z-10 flex w-[102px] flex-col items-center rounded-2xl px-1 pb-1 pt-0.5 text-slate-600 transition-transform hover:-translate-y-1 active:translate-y-0"
+          aria-label={`이글루 열기, 쉬는 펭귄 ${inactiveProfiles.length}마리`}
+        >
+          <span className="relative drop-shadow-[0_5px_5px_rgba(69,105,143,0.28)]">
+            <PixelIgloo size={92} className="transition-transform duration-200 group-hover:scale-[1.03]" />
+            <span className="absolute -right-1 top-1 min-w-6 rounded-full border-2 border-white bg-peri-500 px-1.5 py-0.5 text-center text-[11px] font-bold leading-4 text-white shadow-sm">
+              {inactiveProfiles.length}
+            </span>
+          </span>
+          <span className="-mt-1 rounded-full bg-white/85 px-2.5 py-1 text-[11px] font-semibold shadow-sm backdrop-blur-sm">
+            쉬는 펭귄 보기
+          </span>
+        </button>
       )}
 
       {/* ── 말풍선 ── */}
