@@ -16,14 +16,17 @@ import {
   adminSetProfileActive,
   deleteMatchmaker,
   fetchAdminMatches,
+  fetchAdminPebbleHistory,
   fetchAdminPebbles,
   fetchMatchmakerStats,
   renameMatchmaker,
   setAdminMatchStatus,
   verifyAdminPassword,
   type AdminMatch,
+  type AdminPebbleHistory,
   type MatchmakerStat,
   type MatchSide,
+  type PebbleHistorySide,
   type PebbleStatus,
 } from '@/lib/admin'
 import {
@@ -33,7 +36,7 @@ import {
 } from '@/lib/bugReports'
 import type { Profile } from '@/types'
 
-type Tab = 'matchmakers' | 'profiles' | 'matches' | 'bugs'
+type Tab = 'matchmakers' | 'profiles' | 'pebbles' | 'matches' | 'bugs'
 
 export default function AdminPage() {
   const [password, setPassword] = useState<string | null>(null)
@@ -157,12 +160,15 @@ function AdminPanel({ password }: { password: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex gap-1.5">
+      <div className="grid grid-cols-3 gap-1.5">
         <TabButton active={tab === 'matchmakers'} onClick={() => setTab('matchmakers')}>
           주선자 관리
         </TabButton>
         <TabButton active={tab === 'profiles'} onClick={() => setTab('profiles')}>
           사용자 목록
+        </TabButton>
+        <TabButton active={tab === 'pebbles'} onClick={() => setTab('pebbles')}>
+          조약돌 현황
         </TabButton>
         <TabButton active={tab === 'matches'} onClick={() => setTab('matches')}>
           매칭 현황
@@ -174,6 +180,7 @@ function AdminPanel({ password }: { password: string }) {
 
       {tab === 'matchmakers' && <MatchmakerSection password={password} />}
       {tab === 'profiles' && <ProfileSection password={password} />}
+      {tab === 'pebbles' && <PebbleHistorySection password={password} />}
       {tab === 'matches' && <MatchSection password={password} />}
       {tab === 'bugs' && <BugReportSection password={password} />}
     </div>
@@ -193,7 +200,7 @@ function TabButton({
     <button
       type="button"
       onClick={onClick}
-      className={`flex-1 min-w-0 min-h-[40px] px-1 rounded-full text-[13px] font-medium whitespace-nowrap transition-all duration-150 ${
+      className={`min-w-0 min-h-[40px] px-2 rounded-full text-[13px] font-medium whitespace-nowrap transition-all duration-150 ${
         active
           ? 'bg-slate-700 text-white shadow-sm'
           : 'bg-white text-slate-500 border border-peri-100 hover:bg-peri-50'
@@ -201,6 +208,102 @@ function TabButton({
     >
       {children}
     </button>
+  )
+}
+
+/* ── 조약돌 현황 ── */
+
+function PebbleHistorySection({ password }: { password: string }) {
+  const [list, setList] = useState<AdminPebbleHistory[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      setError(null)
+      setList((await fetchAdminPebbleHistory(password)) ?? [])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '불러오지 못했어요')
+    }
+  }, [password])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  if (list === null && !error) {
+    return <p className="text-sm text-slate-500 text-center py-8">불러오는 중...</p>
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {list && (
+        <p className="text-xs text-slate-500">
+          취소되지 않은 조약돌 발송 {list.length}건 · 최신순
+        </p>
+      )}
+
+      {error && (
+        <p className="text-xs text-rose-500 bg-rose-50 border border-rose-100 rounded-xl px-3 py-2 break-words">
+          {error}
+        </p>
+      )}
+
+      {list && list.length === 0 ? (
+        <p className="text-sm text-slate-500 text-center py-8">
+          아직 주고받은 조약돌이 없어요
+        </p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {list?.map((pebble) => (
+            <div
+              key={pebble.id}
+              className="bg-white rounded-2xl border border-peri-100 p-3 flex flex-col gap-3"
+            >
+              <div className="flex items-center gap-3">
+                <PebbleHistoryPerson side={pebble.from} label="보낸 펭귄" />
+                <div className="shrink-0 flex flex-col items-center gap-0.5 text-[10px] font-semibold text-slate-400">
+                  <PixelPebble size={28} />
+                  <span>보냄</span>
+                </div>
+                <PebbleHistoryPerson side={pebble.to} label="받은 펭귄" />
+              </div>
+
+              <div className="rounded-xl bg-peri-50 border border-peri-100 px-3 py-2.5">
+                <p className="text-sm text-slate-700 whitespace-pre-wrap break-words">
+                  {pebble.message || '한마디 없음'}
+                </p>
+              </div>
+
+              <p className="text-[11px] text-slate-400 text-right">
+                {formatDateTime(pebble.createdAt)}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PebbleHistoryPerson({
+  side,
+  label,
+}: {
+  side: PebbleHistorySide
+  label: string
+}) {
+  return (
+    <div className="flex-1 min-w-0 flex flex-col items-center gap-1 text-center">
+      <span className="text-[10px] text-slate-400">{label}</span>
+      <PenguinAvatar
+        look={side.penguinLook}
+        size={42}
+        className={side.isActive ? '' : 'opacity-60 grayscale'}
+      />
+      <p className="w-full truncate text-xs font-semibold text-slate-700">
+        {side.name}
+      </p>
+    </div>
   )
 }
 

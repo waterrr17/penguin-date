@@ -234,6 +234,72 @@ export interface PebbleStatus {
   limit: number
 }
 
+export interface PebbleHistorySide {
+  id: string
+  name: string
+  isActive: boolean
+  penguinLook: PenguinLook
+}
+
+export interface AdminPebbleHistory {
+  id: string
+  createdAt: string
+  message: string | null
+  from: PebbleHistorySide
+  to: PebbleHistorySide
+}
+
+interface PebbleHistoryRow {
+  pebble_id: string
+  created_at: string
+  message: string | null
+  from_id: string
+  from_name: string
+  from_is_active: boolean
+  from_penguin_look: unknown
+  to_id: string
+  to_name: string
+  to_is_active: boolean
+  to_penguin_look: unknown
+}
+
+// 현재 likes 테이블에 남아 있는 조약돌 발송 목록 (최신순)
+export async function fetchAdminPebbleHistory(
+  password: string,
+): Promise<AdminPebbleHistory[] | null> {
+  if (!supabase) return null
+
+  const { data, error } = await supabase.rpc('admin_list_pebble_history', {
+    p_password: password,
+  })
+
+  if (error) {
+    if (error.code === 'PGRST202' || error.code === '42883') {
+      throw new Error(
+        'DB에 조약돌 현황 기능이 아직 없어요. admin-pebble-history 마이그레이션을 실행해 주세요.',
+      )
+    }
+    throw new Error(error.message)
+  }
+  return (data as PebbleHistoryRow[]).map((row) => ({
+    id: row.pebble_id,
+    createdAt: row.created_at,
+    message: row.message,
+    from: {
+      id: row.from_id,
+      name: row.from_name,
+      isActive: row.from_is_active,
+      penguinLook: normalizeLook(row.from_penguin_look),
+    },
+    to: {
+      id: row.to_id,
+      name: row.to_name,
+      isActive: row.to_is_active,
+      penguinLook: normalizeLook(row.to_penguin_look),
+    },
+  }))
+}
+
 // 펭귄별 남은 조약돌 (profile id → 상태)
 export async function fetchAdminPebbles(
   password: string,
